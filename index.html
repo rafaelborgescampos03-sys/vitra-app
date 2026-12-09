@@ -1304,7 +1304,7 @@ function socios(){
 
 /* ---------- caixa: extrato e aprovações ---------- */
 function extrato(){
-  const all=[...S.lancs.map(l=>({tipo:l.tipo,valor:l.valor,t:l.desc||l.cat,c:l.desc?l.cat:'',cat:l.cat,alvo:l.alvo,v:l.alvo==='aporte'?nomeSoc(l.socio):alvoTxt(l.alvo),por:l.por,dia:l.dia,id:l.id,comp:l.comp})),
+  const all=[...S.lancs.map(l=>({tipo:l.tipo,valor:l.valor,t:l.alvo==='aporte'?(l.desc||'Aporte')+' · '+nomeSoc(l.socio):l.desc||l.cat,c:l.desc?l.cat:'',cat:l.cat,alvo:l.alvo,v:l.alvo==='aporte'?nomeSoc(l.socio):alvoTxt(l.alvo),por:l.por,dia:l.dia,id:l.id,comp:l.comp})),
     ...fechadas().flatMap(d=>[{tipo:'in',valor:d.ing,t:'Ingressos',c:'Bilheteria',cat:'Ingressos',alvo:d.id,v:dayShort(d.dia),dia:d.dia,id:0},{tipo:'in',valor:d.bar,t:'Bar',c:'Yuzer',cat:'Bar',alvo:d.id,v:dayShort(d.dia),dia:d.dia,id:0}])];
   const f=S.f,ativo=f.tipo!=='all'||f.alvo||f.cat||f.de||f.ate;
   const cats=[...new Set(all.map(r=>r.cat))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
