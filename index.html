@@ -270,7 +270,7 @@ async function sbTok(){const x=S.sess;if(!x)throw new Error('sem sessão');if(x.
 async function sbSetSenha(nova){const r=await fetch(SB.url+'/auth/v1/user',{method:'PUT',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},body:JSON.stringify({password:nova,data:{must_change:false}})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.msg||'erro'),{status:r.status});return j}
 /* chamadas ao banco (as regras de quem pode o quê ficam no servidor) */
 async function sbRest(metodo,caminho,corpo){
-  const r=await fetch(SB.url+'/rest/v1/'+caminho,{method:metodo,headers:Object.assign({apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},metodo==='POST'?{Prefer:'return=representation'}:{}),body:corpo?JSON.stringify(corpo):undefined});
+  const r=await fetch(SB.url+'/rest/v1/'+caminho,{method:metodo,headers:Object.assign({apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},metodo==='POST'?{Prefer:String(caminho).startsWith('notificacoes')?'return=minimal':'return=representation'}:{}),body:corpo?JSON.stringify(corpo):undefined});
   const j=await r.json().catch(()=>null);
   if(!r.ok)throw Object.assign(new Error((j&&j.message)||'erro'),{status:r.status,det:j});
   return j}
@@ -599,7 +599,7 @@ const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extra
 const catsIn=()=>[...new Set([...CATS_IN,...(S.extraIn||[]),...S.datas.flatMap(d=>(d.planoIn||[]).map(p=>p.cat)).filter(c=>c!=='Ingressos'&&c!=='Bar')])];
 /* Jogo dos clientes: fica desligado até o lançamento (aí troca para true e o balão Clientes aparece) */
 const JOGO_ATIVO=false;
-const OP_ALL=['Lounges','Lista VIP','Bebidas','Lotação',...(JOGO_ATIVO?['Clientes']:[]),'Alertas'];
+const OP_ALL=['Lounges','Lista VIP','Bebidas','Lotação',...(JOGO_ATIVO?['Clientes']:[])];
 const OPV={oper:true,login:true,lounges:'Lounges',lgdate:'Lounges',vips:'Lista VIP',vipdate:'Lista VIP',bebidas:'Bebidas',bebdate:'Bebidas',bebcount:'Bebidas',lota:'Lotação',lotadate:'Lotação',clientes:'Clientes'};
 const isOp=()=>S.role==='op';
 const opUser=()=>S.acessosOp.find(a=>'op_'+a.id===S.me)||{baloes:[],nome:'—',email:''};
