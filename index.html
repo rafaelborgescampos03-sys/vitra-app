@@ -171,6 +171,7 @@ button.row:active{background:var(--surface2)}
 .title{font:600 26px/1.1 var(--font-display);letter-spacing:-.01em}
 
 .ov{position:fixed;inset:0;background:rgba(10,6,16,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet>*{flex-shrink:0}
 .sheet{width:100%;max-width:480px;max-height:92%;overflow-y:auto;background:var(--bg);border-radius:22px 22px 0 0;padding-top:10px;padding-bottom:max(20px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px;border:1px solid var(--line);border-bottom:0}
 .grab{width:40px;height:4px;border-radius:9px;background:var(--line);margin:0 auto}
 .seg{display:grid;grid-template-columns:repeat(var(--n,2),1fr);background:var(--surface2);border-radius:14px;padding:4px}
@@ -610,6 +611,8 @@ const pedPend=()=>S.pedidos.filter(p=>pedAberto(p)&&(adm()||p.socio===S.me));
 const pedTar=()=>S.pedidos.filter(p=>(p.tipo==='plano'||p.tipo==='tarefa')&&p.status==='pendente'&&(adm()||p.socio===S.me));
 const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat).filter(c=>!ehFixoCat(c));cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
   const base=cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:sum(cs.filter(l=>l.cat===c))}));return d.id!=='geral'&&rateioD(d)>0?[{cat:'Custo fixo',plan:rateioD(d),desc:'',real:rateioD(d),fixo:true},...base]:base};
+/* total geral: o fixo da casa já está em Despesas gerais; o card "Custo fixo" das datas é só noção do resultado por data e não soma de novo */
+const planLinesTot=d=>planLines(d).filter(x=>!x.fixo);
 const lateT=t=>t.status==='fazer'&&t.prazo&&t.prazo<HOJE;
 
 /* ---------- hub ---------- */
@@ -1113,7 +1116,7 @@ function tarefasView(){
 /* ---------- resumo ---------- */
 function home(){
   const sm=(ls,k)=>ls.reduce((a,x)=>a+x[k],0),all=S.datas,done=all.filter(d=>d.dia<=HOJE);
-  const st=d=>{const g=planLines(d),e=planLinesIn(d);return {d,gp:sm(g,'plan'),gr:sm(g,'real'),ep:sm(e,'plan'),er:sm(e,'real')}};
+  const st=d=>{const g=planLinesTot(d),e=planLinesIn(d);return {d,gp:sm(g,'plan'),gr:sm(g,'real'),ep:sm(e,'plan'),er:sm(e,'real')}};
   const A=all.map(st),D=done.map(st),T=k=>A.reduce((a,x)=>a+x[k],0),pc=(r,p)=>p?Math.round(r/p*100):0;
   const pat=entGeral();
   const GL=planLines(S.geral),ggp=sm(GL,'plan'),ggr=sm(GL,'real'),gp=T('gp')+ggp,gr=T('gr')+ggr,ep=T('ep'),er=T('er')+pat,gpc=pc(gr,gp),epc=pc(er,ep);
@@ -1253,7 +1256,9 @@ const credAcesso=(nome,nasc)=>{const n=String(nome||'').trim().split(/\s+/)[0].n
 const acPrev=s=>{if(REAL)return `<div class="card" style="display:flex;flex-direction:column;gap:6px"><span class="sub">Dados de acesso</span><span>E-mail: <b>${esc((s.email||'').trim()||'—')}</b></span><span class="sub">A senha provisória é criada na hora e aparece na próxima tela. A pessoa troca por uma senha própria no primeiro acesso.</span></div>`;const c=credAcesso(s.nome,s.nasc);return c?`<div class="card" style="display:flex;flex-direction:column;gap:6px"><span class="sub">${REAL?'Dados de acesso':'A pessoa recebe no e-mail'}</span><span>${REAL?'E-mail':'Usuário'}: <b>${esc(REAL?(s.email||'—'):c.user)}</b></span><span>Senha provisória: <b>${esc(c.pass)}</b></span><span class="sub">${REAL?'Ela troca por uma senha própria no primeiro acesso.':'Ela pode trocar a senha depois, nas configurações.'}</span></div>`:'<div class="card sub">Preencha o primeiro nome e a data de nascimento para ver o acesso.</div>'};
 const acOk=s=>(REAL?String(s.nome||'').trim().length>=2:!!credAcesso(s.nome,s.nasc))&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((s.email||'').trim());
 const acessoEmail=()=>adm()?'admin@vitra.com':isOp()?opUser().email:(S.socios.find(x=>x.id===S.me)||{}).email||'';
-function fotoHTML(id,nome,sz){const f=S.fotos[id];return f?`<img src="${f}" alt="" style="width:${sz}px;height:${sz}px;border-radius:50%;object-fit:cover;display:block">`:`<span style="font:600 ${Math.round(sz*.38)}px var(--font-display)">${esc((nome||'?')[0])}</span>`}
+/* a foto vale para a pessoa em qualquer lugar: chave do sócio, 'admin' ou acesso da operação */
+const fotoDe=id=>{if(S.fotos[id])return S.fotos[id];const so=(S.socios||[]).find(x=>x.id===id);if(so&&so.perfil){const k=chaveDePerfil(so.perfil);if(k&&k!==id&&S.fotos[k])return S.fotos[k]}if(id==='admin'){const so2=(S.socios||[]).find(x=>x.perfil&&x.perfil===adminPerfilId());if(so2&&S.fotos[so2.id])return S.fotos[so2.id]}return ''};
+function fotoHTML(id,nome,sz){const f=fotoDe(id);return f?`<img src="${f}" alt="" style="width:${sz}px;height:${sz}px;border-radius:50%;object-fit:cover;display:block">`:`<span style="font:600 ${Math.round(sz*.38)}px var(--font-display)">${esc((nome||'?')[0])}</span>`}
 function loginView(){return `<section class="hub" style="gap:14px;align-items:stretch;padding-top:36px;text-align:center"><span class="brand" style="font-size:64px;line-height:1.1">Vitra</span><div class="sub" style="margin-bottom:10px">Entre para continuar</div>
   <input class="txt" id="lemail" placeholder="${REAL?'E-mail':'E-mail ou usuário (Nome.vitra)'}" value="${REAL?'':esc((adm()?ADMIN_NOME:nomeSoc(S.me))+'.vitra')}" aria-label="Usuário" autocomplete="username" autocapitalize="none" autocorrect="off"><input class="txt" id="lpass" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password"><button class="cta" data-act="entrar">Entrar</button>${REAL?'<p class="note">Use o e-mail e a senha que você recebeu do administrador.</p>'+(JOGO_ATIVO?'<a class="note" href="index.html" style="display:block;margin-top:18px;color:var(--muted);text-decoration:underline">Não é da equipe? Voltar para o jogo</a>':''):'<p class="note">Protótipo: qualquer senha entra.</p>'}</section>`}
 function effPill(id){const ts=S.tarefas.filter(t=>t.resp===id);if(!ts.length)return primAcesso(id)?'<span class="pill pos num" title="Já fez o primeiro acesso">80%</span>':'<span class="pill mut" title="Ainda não fez o primeiro acesso">—</span>';const e=eficiencia(id);return `<span class="pill ${e>=70?'pos':e>=50?'ye':'neg'} num">${e}%</span>`}
@@ -1270,7 +1275,7 @@ function sdetSheet(s){
   const R=(full?[['Nome',nv(x.full)],['Nascimento',fd(x.nasc)],['CPF',nv(x.cpf)],['Telefone',nv(x.tel)],['E-mail',nv(x.email)],['Chave Pix',nv(x.pix)]]:[['Nome',esc(x.nome)]]).concat([['Participação',pctCampo],['Eficiência',effPill(x.id)]]);
   const ap=S.lancs.filter(l=>l.alvo==='aporte'&&l.socio===x.id);
   const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
-  return `<div class="grab"></div><h3 class="sh">${esc(x.nome)}</h3>
+  return `<div class="grab"></div><div style="display:flex;align-items:center;gap:12px"><div class="av" style="width:48px;height:48px;overflow:hidden;flex:none">${fotoHTML(x.id,x.nome,48)}</div><h3 class="sh" style="margin:0">${esc(x.nome)}</h3></div>
   ${a&&x.id!==S.me&&!(REAL&&x.perfil&&x.perfil===adminPerfilId())?(x.email||x.perfil?`<button class="cta" data-act="reacesso" data-v="${x.id}">Enviar usuário e senha por e-mail</button>`:'<p class="note">Sem e-mail cadastrado: não dá para enviar o acesso.</p>'):''}
   <div class="list" style="flex-shrink:0">${R.map(row).join('')}</div>
   ${a?`<p class="note" id="sdhint">${sdPctMsg(x,pctAtual)}</p><button class="cta" id="sdsave" data-act="sdpctsave" data-v="${x.id}" ${sdPctOk(x,pctAtual)&&pctAtual!==pctTxt?'':'hidden'}>Salvar participação</button>`:''}
@@ -1568,7 +1573,8 @@ function sheetHTML(){
   if(s.mode==='lgdet'){const g=S.lounges.find(x=>x.id===s.lid),d=getD(g.did),p=lgPaid(g.id),f=Math.max(0,g.valor-p),pays=S.lancs.filter(l=>l.lounge===g.id&&l.tipo==='in').sort((x,y)=>(x.dia||'')<(y.dia||'')?-1:1),a=adm();
     const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
     return `<div class="grab"></div><h3 class="sh">${lgName(g)} · ${dayShort(d.dia)}</h3>
-    <div class="list">${[['Cliente',esc(g.cliente)],['CPF',g.cpf?esc(a?g.cpf:'***.'+String(g.cpf).slice(4,11)+'-**'):'<span class="s">Não informado</span>'],['Telefone',g.tel?esc(g.tel):'<span class="s">Não informado</span>'],...(g.email?[['E-mail',esc(g.email)]]:[]),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`],['Pago',`<span class="num pos-t">${brl(p)}</span>`],['Falta pagar',`<span class="num ${f>0?'neg-t':''}">${brl(f)}</span>`]].map(row).join('')}</div>
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;border-color:${f>0?'var(--neg)':'var(--pos,#4fd1a5)'}"><div><div class="s" style="font-weight:600;letter-spacing:.04em;text-transform:uppercase">${f>0?'Falta pagar':'Quitado'}</div><div class="s">Pago ${brl(p)} de ${brl(g.valor)}</div></div><b class="num ${f>0?'neg-t':'pos-t'}" style="font-size:28px;line-height:1">${f>0?brl(f):'R$ 0'}</b></div>
+    <div class="list">${[['Cliente',esc(g.cliente)],['CPF',g.cpf?esc(a?g.cpf:'***.'+String(g.cpf).slice(4,11)+'-**'):'<span class="s">Não informado</span>'],['Telefone',g.tel?esc(g.tel):'<span class="s">Não informado</span>'],...(g.email?[['E-mail',esc(g.email)]]:[]),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`],['Pago',`<span class="num pos-t">${brl(p)}</span>`],['Falta pagar',`<b class="num ${f>0?'neg-t':''}">${brl(f)}</b>`]].map(row).join('')}</div>
     <section class="sec"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>`<div class="row" style="min-height:58px;flex-wrap:wrap;gap:8px"><button data-act="ldet" data-v="${l.id}" aria-label="Detalhes do pagamento" style="flex:1;min-width:140px;display:flex;justify-content:space-between;gap:10px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></button>${l.comp?`<button class="cut" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
     ${a?(s.confirmDel?`<p class="note">Remover o ${lgName(g)} de ${esc(g.cliente)}? Os pagamentos já recebidos continuam no extrato, sem ligação com o lounge.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="lgdelok">Sim, remover</button><button class="ghost" data-act="lgdelno">Não</button>`:`${f>0?`<button class="cta" data-act="lgrec" data-v="${g.id}">Receber pagamento</button>`:''}<button class="ghost" style="color:var(--neg)" data-act="lgdelask">Remover lounge</button>`):''}
     ${s.confirmDel?'':'<button class="ghost" data-act="close">Fechar</button>'}`}
@@ -1664,7 +1670,7 @@ function sheetHTML(){
     ${s.tipo==='op'?`<div class="lbl">Quais balões da Operação?</div><div class="chips">${OP_ALL.map(k=>`<button class="chip ${(s.baloes||[]).includes(k)?'on':''}" data-act="acbal" data-v="${k}">${k}</button>`).join('')}</div>`:''}
     <div id="acprev">${acPrev(s)}</div>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>${REAL?'Criar acesso':'Enviar acesso'}</button><button class="ghost" data-act="close">Cancelar</button>`;
-  if(s.mode==='pstat'){const sm=(ls,k)=>ls.reduce((a,x)=>a+x[k],0),A=S.datas.map(d=>({d,gr:sm(planLines(d),'real'),er:sm(planLinesIn(d),'real')})),ggr=sm(planLines(S.geral),'real'),pat=entGeral(),k=s.k;
+  if(s.mode==='pstat'){const sm=(ls,k)=>ls.reduce((a,x)=>a+x[k],0),A=S.datas.map(d=>({d,gr:sm(planLinesTot(d),'real'),er:sm(planLinesIn(d),'real')})),ggr=sm(planLines(S.geral),'real'),pat=entGeral(),k=s.k;
     const val=x=>k==='gr'?x.gr:k==='er'?x.er:x.er-x.gr,fmt=v=>k==='res'?sgn(v):(k==='er'?'+ ':'− ')+brl(v),cls=v=>k==='res'?(v<0?'neg-t':'pos-t'):k==='er'?'pos-t':'';
     const R=A.filter(x=>val(x)!==0).sort((x,y)=>x.d.dia<y.d.dia?-1:1).map(x=>({id:x.d.id,t:dayShort(x.d.dia),sub:x.d.tag||'',v:val(x)}));
     if(k==='gr'||k==='res')R.push({t:'Despesas gerais',sub:'',v:k==='gr'?ggr:-ggr});
@@ -1720,7 +1726,7 @@ const GA_PAPEL={admin:'Administrador',socio:'Sócio',operacao:'Operação'};
 const gaTag=p=>!p.ativo?'Bloqueado':p.pendente?'Ainda não entrou':'';
 const gaSocio=pid=>S.socios.find(x=>REAL?x.perfil===pid:'d'+x.id===pid);
 const gaLinha=p=>{const t=gaTag(p),tag=t?`<span class="pill ${p.ativo?'ye':'neg'}">${t}</span>`:p.papel==='admin'?'<span class="pill mut">Você</span>':'';
-  const inner=`<div class="grow"><div class="t">${esc(p.nome)}</div><div class="s">${esc(p.email||'sem e-mail')}${p.papel==='operacao'&&p.baloes.length?' · '+p.baloes.map(esc).join(', '):''}</div></div>${tag}`;
+  const inner=`<div class="av" style="overflow:hidden">${fotoHTML(chaveDePerfil(p.id),p.nome,36)}</div><div class="grow"><div class="t">${esc(p.nome)}</div><div class="s">${esc(p.email||'sem e-mail')}${p.papel==='operacao'&&p.baloes.length?' · '+p.baloes.map(esc).join(', '):''}</div></div>${tag}`;
   return p.papel==='admin'?`<div class="row">${inner}</div>`:`<button class="row" data-act="gaopen" data-v="${esc(p.id)}">${inner}</button>`};
 async function acFn(corpo){const r=await fetch(SB.url+'/functions/v1/criar-acesso',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},body:JSON.stringify(corpo)});
   const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.erro||'Não consegui. Tente de novo.');return j}
