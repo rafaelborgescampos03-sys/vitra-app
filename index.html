@@ -402,6 +402,29 @@ function acEmailLink(s){
   if(acCelular())return `mailto:${s.email}?subject=${su}&body=${body}`;
   const de=S.sess&&S.sess.user&&S.sess.user.email;
   return `https://mail.google.com/mail/?${de?'authuser='+encodeURIComponent(de)+'&':''}view=cm&fs=1&to=${encodeURIComponent(s.email)}&su=${su}&body=${body}`}
+/* ---- primeiro acesso do sócio: dados pessoais obrigatórios ---- */
+function cadFalta(s){
+  const f=[],dg=x=>String(x||'').replace(/\D/g,''),n=(s.full||'').trim();
+  if(n.length<5||!/\s/.test(n))f.push('nome completo');
+  if(!/^(19|20)\d\d-\d\d-\d\d$/.test(s.nasc||'')||s.nasc>new Date().toISOString().slice(0,10))f.push('data de nascimento');
+  if(dg(s.cpf).length!==11)f.push('CPF (11 números)');
+  if(dg(s.tel).length<10)f.push('telefone com DDD');
+  if((s.pix||'').trim().length<5)f.push('chave Pix');
+  return f}
+async function cadVerificar(){
+  if(!REAL||S.role!=='socio'||!S.sess)return;
+  const m=S.sess.user.user_metadata;if(m&&m.must_change)return;   /* primeiro a senha */
+  const r=await sbRest('GET','socios?select=nome,nome_completo,nascimento,cpf,telefone,pix&perfil_id=eq.'+S.sess.user.id).catch(()=>null);
+  const x=r&&r[0];if(!x||(x.nome_completo&&x.nascimento&&x.cpf&&x.telefone&&x.pix))return;
+  openSheetRaw({mode:'cadforce',full:x.nome_completo||'',nasc:x.nascimento||'',cpf:x.cpf||'',tel:x.telefone||'',pix:x.pix||''})}
+function cadSalvar(s){
+  if(cadFalta(s).length||S.enviando)return;S.enviando=true;
+  const b=$('#save');if(b){b.disabled=true;b.textContent='Salvando...'}
+  sbRest('POST','rpc/completar_meu_cadastro',{p_nome_completo:s.full.trim(),p_nascimento:s.nasc,p_cpf:s.cpf,p_telefone:s.tel,p_pix:s.pix.trim()})
+    .then(()=>{closeSheet();toast('Cadastro salvo');return sbCarregarSocios()})
+    .catch(e=>{if(e.status===404){closeSheet();return}   /* servidor ainda sem a função: não prende a pessoa */
+      toast('Não consegui salvar. Confira os dados e a internet.');if(b){b.disabled=false;b.textContent='Salvar e continuar'}})
+    .finally(()=>{S.enviando=false})}
 /* usuário sem @ vira e-mail interno (Nome.vitra -> nome.vitra@acesso.vitra.app) */
 const sbEmail=u=>{u=String(u||'').trim().toLowerCase();return u.includes('@')?u:u+'@acesso.vitra.app'};
 function sbEntrar(sess,perfil){
@@ -411,7 +434,7 @@ function sbEntrar(sess,perfil){
   else{S.role='socio';S.me='s3'}
   S.acessosOp=[];
   go('hub');
-  sbCarregarSocios().then(sbCarregarAgenda).then(sbCarregarOperacao).then(sbCarregarTarefas).catch(()=>toast('Não consegui carregar os dados. Verifique a conexão.'));
+  sbCarregarSocios().then(sbCarregarAgenda).then(sbCarregarOperacao).then(sbCarregarTarefas).then(cadVerificar).catch(()=>toast('Não consegui carregar os dados. Verifique a conexão.'));
   if(sess.user&&sess.user.user_metadata&&sess.user.user_metadata.must_change)setTimeout(()=>openSheetRaw({mode:'pwforce',pf1:'',pf2:''}),350)}
 const DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
@@ -1195,6 +1218,7 @@ function sdetSheet(s){
   const ap=S.lancs.filter(l=>l.alvo==='aporte'&&l.socio===x.id);
   const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
   return `<div class="grab"></div><h3 class="sh">${esc(x.nome)}</h3>
+  ${a&&x.id!==S.me?(x.email||x.perfil?`<button class="cta" data-act="reacesso" data-v="${x.id}">Enviar usuário e senha por e-mail</button>`:'<p class="note">Sem e-mail cadastrado: não dá para enviar o acesso.</p>'):''}
   <div class="list">${R.map(row).join('')}</div>
   ${full?`<section class="sec"><div class="sechead"><h2>Aportes</h2><span class="sub num">${brl(col)} de ${brl(dev)}</span></div>
   ${ap.length?`<div class="list">${ap.map(l=>`<div class="row" style="min-height:50px"><div class="grow"><div class="t num">${brl(l.valor)}</div><div class="s">${l.dia?dd(l.dia):''}</div></div>${l.comp?clip(esc(l.comp)):a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum aporte registrado.</div>'}</section>`:''}
@@ -1327,9 +1351,10 @@ function alvoSelect(s,onlyDates,blank){
 }
 function sheetOk(){
   const s=S.sheet;
-  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
+  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','reacesso','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
   if(s.mode==='nbeb')return !!(s.nome||'').trim()&&parseInt(String(s.qtd).replace(/\D/g,''),10)>0;
   if(s.mode==='nvip')return vipFalta(s).length===0;
+  if(s.mode==='cadforce')return cadFalta(s).length===0;
   if(s.mode==='vipcola')return vipColaInfo(s).entram.length>0;
   if(s.mode==='nlounge')return !!s.num&&lgFalta(s).length===0;
   if(s.mode==='nplan')return (parseVal(s.valor)>0)&&!!s.cat&&(!s.req||!!(s.motivo||'').trim());
@@ -1377,8 +1402,13 @@ function tdetSheet(s){
 }
 function sheetHTML(){
   const s=S.sheet;
+  if(s.mode==='cadforce'){const c=(k,rotulo,extra)=>`<label class="lbl" for="cd-${k}">${rotulo}</label><input class="txt" id="cd-${k}" value="${esc(s[k]||'')}" autocomplete="off" ${extra}>`;
+    return `<div class="grab"></div><h3 class="sh">Complete seu cadastro</h3><p class="note">Só você e o administrador veem esses dados.</p>
+    ${c('full','Nome completo','autocapitalize="words"')}${c('nasc','Data de nascimento','type="date"')}${c('cpf','CPF','inputmode="numeric"')}${c('tel','Telefone com DDD','type="tel" inputmode="tel"')}${c('pix','Chave Pix','autocapitalize="none" autocorrect="off"')}
+    <p class="note" id="cdhint">${cadFalta(s).length?'Falta: '+cadFalta(s).join(', ')+'.':'Tudo certo.'}</p>
+    <button class="cta" id="save" data-act="cadsave" ${cadFalta(s).length?'disabled':''}>Salvar e continuar</button>`}
   if(s.mode==='pwforce')return `<div class="grab"></div><h3 class="sh">Crie sua senha</h3><p class="note">Por segurança, troque a senha provisória por uma só sua. Mínimo de 8 caracteres.</p><input class="txt" id="pf1" type="password" placeholder="Nova senha" value="${esc(s.pf1||'')}" aria-label="Nova senha" autocomplete="new-password"><input class="txt" id="pf2" type="password" placeholder="Repita a nova senha" value="${esc(s.pf2||'')}" aria-label="Repita a nova senha" autocomplete="new-password"><button class="cta" data-act="pfsave">Salvar senha</button>`;
-  if(s.mode==='acok')return `<div class="grab"></div><h3 class="sh">Acesso criado</h3><p class="note">${esc(s.email)} já consegue entrar. O e-mail para ${esc(s.nome)} está pronto: é só abrir e apertar Enviar.</p><div class="card" style="white-space:pre-wrap;user-select:text;font-size:14px;line-height:1.5">${esc(acMsg(s))}</div><a class="cta" style="display:block;text-align:center;text-decoration:none" href="${esc(acEmailLink(s))}" ${acCelular()?'':'target="_blank" rel="noopener"'}>${acCelular()?'Abrir e-mail pronto':'Abrir no Gmail'}</a><button class="ghost" data-act="acshare">WhatsApp ou outro app</button><button class="ghost" data-act="close">Concluir</button>`;
+  if(s.mode==='acok')return `<div class="grab"></div><h3 class="sh">Acesso pronto</h3><p class="note">${esc(s.email)} já consegue entrar. O e-mail para ${esc(s.nome)} está pronto: é só abrir e apertar Enviar.</p><div class="card" style="white-space:pre-wrap;user-select:text;font-size:14px;line-height:1.5">${esc(acMsg(s))}</div><a class="cta" style="display:block;text-align:center;text-decoration:none" href="${esc(acEmailLink(s))}" ${acCelular()?'':'target="_blank" rel="noopener"'}>${acCelular()?'Abrir e-mail pronto':'Abrir no Gmail'}</a><button class="ghost" data-act="acshare">WhatsApp ou outro app</button><button class="ghost" data-act="close">Concluir</button>`;
   if(s.mode==='preq'){const d=getD(s.did),ein=s.kind==='in';
     return `<div class="grab"></div><h3 class="sh">Alterar ${ein?'esperado':'planejado'} · ${esc(s.cat)}</h3>
     <p class="note">Só muda depois que o administrador aprovar. Hoje está em ${brl(s.de)}.</p>
@@ -1557,6 +1587,9 @@ function sheetHTML(){
     return `<div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="sh">${name}</h3><b class="num ${cls(tot)}" style="font:600 20px var(--font-display)">${fmt(tot)}</b></div>
     ${R.length?`<div class="list">${R.map(x=>`<${x.id?`button data-act="pstatopen" data-v="${x.id}"`:'div'} class="row" style="min-height:48px"><div class="grow"><div class="t">${esc(x.t)}</div>${x.sub?`<div class="s">${esc(x.sub)}</div>`:''}</div><span class="num ${cls(x.v)}">${fmt(x.v)}</span></${x.id?'button':'div'}>`).join('')}</div>`:'<div class="card sub">Nada por aqui ainda.</div>'}
     <button class="ghost" data-act="close">Fechar</button>`}
+  if(s.mode==='reacesso'){const x=S.socios.find(y=>y.id===s.sid),tem=!REAL||!!x.perfil;
+    return `<div class="grab"></div><h3 class="sh">${tem?'Gerar senha nova?':'Criar o acesso?'}</h3><p class="note">${tem?`A senha atual de ${esc(x.nome)} deixa de funcionar. Uma provisória é criada e o e-mail abre pronto para você enviar.`:`${esc(x.nome)} ainda não tem acesso. Ele é criado agora e o e-mail abre pronto para você enviar.`}</p>
+    <button class="cta" id="save" data-act="reacessook">${tem?'Gerar e preparar e-mail':'Criar e preparar e-mail'}</button><button class="ghost" data-act="sdet" data-v="${x.id}">Voltar</button>`}
   if(s.mode==='sdet')return sdetSheet(s);
   if(s.mode==='rev')return revSheet(s);
   if(s.mode==='tdet')return tdetSheet(s);
@@ -1596,6 +1629,20 @@ function openSheet(o={}){
   if(!adm())s.tipo='pedir';
   openSheetRaw(s);
 }
+async function reenviarAcesso(sid){
+  const x=S.socios.find(y=>y.id===sid);if(!x||S.enviando)return;
+  if(!REAL){openSheetRaw({mode:'acok',email:x.email,nome:x.nome,senha:'demonstracao'});return}
+  S.enviando=true;const b=$('#save');if(b){b.disabled=true;b.textContent='Preparando...'}
+  try{
+    const corpo=x.perfil?{acao:'reenviar',socio_id:x.id}:{email:x.email,nome:x.nome,nasc:x.nasc||'',tipo:'socio'};
+    const r=await fetch(SB.url+'/functions/v1/criar-acesso',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok){toast(j.erro||'Não consegui preparar o acesso');return}
+    logEv(`Você preparou um novo acesso para ${x.nome}`);
+    if(!x.perfil)sbCarregarSocios().catch(()=>{});
+    openSheetRaw({mode:'acok',email:j.email,nome:x.nome,senha:j.senha})
+  }catch(e){toast('Sem conexão. Tente de novo')}
+  finally{S.enviando=false;const b2=$('#save');if(b2&&S.sheet&&S.sheet.mode==='reacesso'){b2.disabled=false;b2.textContent='Tentar de novo'}}}
 async function acessoReal(s){
   if(S.enviando)return;S.enviando=true;const b=$('#save');if(b){b.disabled=true;b.textContent='Criando acesso...'}
   try{
@@ -1734,7 +1781,7 @@ function go(view,ctx){S.view=view;if(ctx!==undefined)S.ctx=ctx;render()}
 function wizSync(){const i=$('#wizv');if(i&&S.wiz.step<2)S.wiz[S.wiz.step===0?'ing':'bar']=parseVal(i.value)}
 
 document.addEventListener('click',e=>{
-  if(e.target.id==='ov'){if(S.sheet&&S.sheet.mode==='pwforce')return;closeSheet();return}
+  if(e.target.id==='ov'){if(S.sheet&&(S.sheet.mode==='pwforce'||S.sheet.mode==='cadforce'))return;closeSheet();return}
   const t=e.target.closest('[data-act]');if(!t)return;
   const a=t.dataset.act,v=t.dataset.v,s=S.sheet;
   if(a==='tab'&&isOp()&&v==='hub'){S.tab='oper';go('oper')}
@@ -1790,6 +1837,8 @@ document.addEventListener('click',e=>{
   else if(a==='tremover'&&REAL){sbRest('DELETE','tarefas?id=eq.'+s.tid).then(()=>{S.tarefas=S.tarefas.filter(x=>x.id!==s.tid);S.pedidos=S.pedidos.filter(p=>p.tarefaId!==s.tid);closeSheet();toast('Tarefa removida');render(true)}).catch(()=>toast('Não consegui remover. Tente de novo'))}
   else if(a==='tremover'){S.tarefas=S.tarefas.filter(x=>x.id!==s.tid);closeSheet();toast('Tarefa removida');render(true)}
   else if(a==='sdet')openSheetRaw({mode:'sdet',sid:v})
+  else if(a==='reacesso'&&adm())openSheetRaw({mode:'reacesso',sid:v})
+  else if(a==='reacessook'&&adm()&&s&&s.mode==='reacesso')reenviarAcesso(s.sid)
   else if(a==='aprovar'){const p=S.pedidos.find(x=>x.id===s.pid);p.status='aprovado';notify(p.socio,`Aprovado: "${p.desc}" · ${brl(p.valor)} · pagamento em breve`);closeSheet();toast('Aprovado. Fica como a pagar até você pagar');render(true)}
   else if(a==='rev')openSheetRaw({mode:'rev',pid:+v,comp:null,recusando:false,motivo:''});
   else if(a==='copypix'){const p=S.pedidos.find(x=>x.id===+v);
@@ -1905,8 +1954,9 @@ document.addEventListener('click',e=>{
   else if(a==='compsalvar'&&s)salvarComp(S.lancs.find(q=>q.id===s.lid))
   else if(a==='compvolta'&&s){if(s.volta)openSheetRaw(s.volta);else closeSheet()}
   else if(a==='plano'&&adm()){const d=getD(t.dataset.d),p=d.plano.find(x=>x.cat===t.dataset.cat);openSheetRaw({mode:'plano',did:d.id,cat:t.dataset.cat,valor:p?String(p.v):'0'})}
+  else if(a==='cadsave'&&s&&s.mode==='cadforce')cadSalvar(s)
   else if(a==='pfsave'&&s&&s.mode==='pwforce'){if((s.pf1||'').length<8){toast('A senha precisa de pelo menos 8 caracteres');return}if(s.pf1!==s.pf2){toast('As senhas não são iguais');return}
-    t.disabled=true;sbSetSenha(s.pf1).then(()=>{closeSheet();toast('Senha criada')}).catch(e=>{t.disabled=false;toast(e.status===422?'Escolha uma senha diferente da provisória':'Não consegui salvar. Tente de novo')})}
+    t.disabled=true;sbSetSenha(s.pf1).then(()=>{closeSheet();toast('Senha criada');if(S.sess.user.user_metadata)S.sess.user.user_metadata.must_change=false;cadVerificar()}).catch(e=>{t.disabled=false;toast(e.status===422?'Escolha uma senha diferente da provisória':'Não consegui salvar. Tente de novo')})}
   else if(a==='acshare'&&s&&s.mode==='acok'){const txt=acMsg(s);if(window.__vitraNative&&__vitraNative.shareText)__vitraNative.shareText(txt).catch(()=>{});else if(navigator.share)navigator.share({text:txt}).catch(()=>{});else{try{navigator.clipboard.writeText(txt);toast('Mensagem copiada')}catch(e){toast('Não consegui compartilhar')}}}
   else if(a==='close')closeSheet();
   else if(a==='tipo'&&!adm()){}
@@ -1936,6 +1986,7 @@ document.addEventListener('input',e=>{
   if(id==='val'){s.valor=e.target.value;refreshSave();if(s.mode==='nlounge')lgHint()}
   else if(id==='desc'){s.desc=e.target.value;refreshSave()}
   else if(id==='pix'){s.pix=e.target.value;refreshSave()}
+  else if(id&&id.startsWith('cd-')){const k=id.slice(3),v=k==='cpf'?cpfFmt(e.target.value):k==='tel'?telFmt(e.target.value):e.target.value;s[k]=v;if(k==='cpf'||k==='tel')e.target.value=v;const f=cadFalta(s),h=$('#cdhint');if(h)h.textContent=f.length?'Falta: '+f.join(', ')+'.':'Tudo certo.';const b=$('#save');if(b)b.disabled=!!f.length}
   else if(id&&id.startsWith('ns-')){s[id.slice(3)]=e.target.value;if(id==='ns-nome'||id==='ns-pct')refreshSave()}
   else if(id==='obs')s.obs=e.target.value;
   else if(id==='lg-consumo'){s.consumo=e.target.value;refreshSave();lgHint()}
@@ -1980,7 +2031,7 @@ document.addEventListener('change',e=>{
   else if(id==='comp'){const f=e.target.files&&e.target.files[0];s.comp=f?f.name:null;s.compUrl=f?URL.createObjectURL(f):null;
     $('#compname').textContent=s.comp||'Anexar';e.target.closest('.attach').classList.toggle('on',!!s.comp)}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet&&S.sheet.mode!=='pwforce')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet&&S.sheet.mode!=='pwforce'&&S.sheet.mode!=='cadforce')closeSheet()});
 render();
 /* já entrou antes? refaz o acesso sozinho com o token guardado */
 if(REAL){const sv=sbLoad();if(sv&&sv.refresh_token){(async()=>{try{const sess=await sbAuth('refresh_token',{refresh_token:sv.refresh_token});const perfil=await sbPerfil(sess);if(perfil){sbSave({refresh_token:sess.refresh_token});sbEntrar(sess,perfil)}}catch(e){if(e.status===400||e.status===401)sbSave(null)}})()}}
