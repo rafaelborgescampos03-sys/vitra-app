@@ -595,7 +595,7 @@ const pendentes=()=>S.datas.filter(d=>d.status==='aberta'&&d.dia<=HOJE).sort((a,
 const abertas=()=>S.datas.filter(d=>d.status==='aberta').sort((a,b)=>a.dia<b.dia?-1:1);
 const sv=a=>a.reduce((s,x)=>s+x.v,0);
 /* categorias do Caixa = padrão + criadas na hora + tudo que está no painel (Despesas gerais e planejado das datas), para o lançamento ligar com o planejado */
-const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extraOut||[]),...(S.geral.plano||[]).map(p=>p.cat),...S.datas.flatMap(d=>(d.plano||[]).map(p=>p.cat)).filter(c=>!ehFixoCat(c))])];
+const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extraOut||[]),...(S.geral.plano||[]).map(p=>catG(p.cat)),...S.datas.flatMap(d=>(d.plano||[]).map(p=>p.cat)).filter(c=>!ehFixoCat(c)).map(catG)])];
 const catsIn=()=>[...new Set([...CATS_IN,...(S.extraIn||[]),...S.datas.flatMap(d=>(d.planoIn||[]).map(p=>p.cat)).filter(c=>c!=='Ingressos'&&c!=='Bar')])];
 /* Jogo dos clientes: fica desligado até o lançamento (aí troca para true e o balão Clientes aparece) */
 const JOGO_ATIVO=false;
@@ -609,9 +609,14 @@ const alvoTxt=a=>a==='geral'?'Despesas gerais':a==='pre'?'Antes da abertura':a==
 const pedAberto=p=>p.status==='pendente'||(p.tipo==='pagar'&&p.status==='aprovado');
 const pedPend=()=>S.pedidos.filter(p=>pedAberto(p)&&(adm()||p.socio===S.me));
 const pedTar=()=>S.pedidos.filter(p=>(p.tipo==='plano'||p.tipo==='tarefa')&&p.status==='pendente'&&(adm()||p.socio===S.me));
-const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat).filter(c=>!ehFixoCat(c));cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
-  const base=cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:sum(cs.filter(l=>l.cat===c))}));return d.id!=='geral'&&rateioD(d)>0?[{cat:'Custo fixo',plan:rateioD(d),desc:'',real:rateioD(d),fixo:true},...base]:base};
-/* total geral: o fixo da casa já está em Despesas gerais; o card "Custo fixo" das datas é só noção do resultado por data e não soma de novo */
+/* itens dentro de uma categoria: "Atração › DJ Rafael". A categoria soma os itens; ao tocar, mostra cada um. */
+const CAT_SEP=' › ';
+const catG=c=>String(c).split(CAT_SEP)[0];
+const catItem=c=>String(c).includes(CAT_SEP)?String(c).split(CAT_SEP).slice(1).join(CAT_SEP):'';
+const itensDe=(d,g)=>(d.plano||[]).filter(p=>!ehFixoCat(p.cat)&&catG(p.cat)===g&&catItem(p.cat));
+const planLines=d=>{const cs=custosD(d.id),pl=(d.plano||[]).filter(p=>!ehFixoCat(p.cat)),cats=[];pl.forEach(p=>{const g=catG(p.cat);if(!cats.includes(g))cats.push(g)});cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
+  const base=cats.map(c=>{const it=pl.filter(p=>catG(p.cat)===c);return {cat:c,plan:it.reduce((a,p)=>a+p.v,0),desc:it.length===1&&!catItem(it[0].cat)?(it[0].desc||''):'',real:sum(cs.filter(l=>l.cat===c)),itens:it.filter(p=>catItem(p.cat))}});
+  return d.id!=='geral'&&rateioD(d)>0?[{cat:'Custo fixo',plan:rateioD(d),desc:'',real:rateioD(d),fixo:true},...base]:base};
 const planLinesTot=d=>planLines(d).filter(x=>!x.fixo);
 const lateT=t=>t.status==='fazer'&&t.prazo&&t.prazo<HOJE;
 
@@ -1478,6 +1483,7 @@ function sheetHTML(){
     return `<div class="grab"></div><h3 class="sh">${s.req?'Pedir nova categoria':ein?'Novo esperado':'Novo planejado'} · ${dTit(d)}</h3>
     <p class="note">${s.req?'Só entra no planejado depois que o administrador aprovar.':(ein?'O que você espera receber nesta noite.':'O que você planeja gastar nesta noite.')+' O valor realizado vem dos lançamentos do Caixa, ligados a esta data.'}</p>
     <label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.valor)}" aria-label="Valor ${ein?'esperado':'planejado'}"></label>
+    ${ein?'':`<input class="txt" id="plitem" placeholder="Nome do item (ex.: DJ Rafael). Vários itens somam na categoria" value="${esc(s.item||'')}" aria-label="Nome do item" autocomplete="off">`}
     <textarea class="txt" id="obs" rows="2" placeholder="Descrição do ${ein?'esperado':'planejado'} (opcional)" aria-label="Descrição">${esc(s.obs||'')}</textarea>
     <div class="lbl">Categoria</div>
     <div class="chips">${cats.map(c=>`<button class="chip ${s.cat===c?'on':''}" data-act="cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}<button class="chip" data-act="newcat" aria-label="Nova categoria" style="padding-inline:16px;color:#F0566E;font-weight:700">+</button></div>
@@ -1488,7 +1494,7 @@ function sheetHTML(){
     return `<div class="grab"></div><h3 class="sh">${esc(s.cat)} · ${dTit(d)}</h3><div class="lbl">${s.kind==='in'?'Quanto você espera receber?':'Quanto você planeja gastar?'}</div>
     <label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" value="${esc(s.valor)}" aria-label="Valor planejado"></label>
     <textarea class="txt" id="obs" rows="2" placeholder="Descrição (opcional)" aria-label="Descrição">${esc(s.obs||'')}</textarea>
-    <button class="cta" id="save" data-act="save">Salvar</button><button class="ghost" data-act="close">Cancelar</button>`}
+    <button class="cta" id="save" data-act="save">Salvar</button>${adm()&&catItem(s.cat)?'<button class="ghost" style="color:var(--neg)" data-act="delitem">Excluir este item</button>':''}<button class="ghost" data-act="close">Cancelar</button>`}
   if(s.mode==='notifs'){const l=S.notifs.filter(n=>n.para===meK()&&!n.lida);
     return `<div class="grab"></div><h3 class="sh">Notificações</h3>
     ${l.length?`<div class="list">${l.map(n=>`<button class="row nrow" data-act="notif" data-v="${n.id}"><span class="nd ${n.lida?'off':''}"></span><div class="grow"><div class="t wrap" style="${n.lida?'font-weight:400':''}">${esc(n.txt)}</div><div class="s">${esc(n.h)}</div></div></button>`).join('')}</div>`:'<div class="card sub">Nenhuma notificação nova.</div>'}
@@ -1498,11 +1504,12 @@ function sheetHTML(){
     return `<div class="grab"></div><h3 class="sh">${esc(s.cat)} · ${dTit(d)}</h3>
     <div class="card" style="display:flex;justify-content:space-between"><span class="sub">${ein?'Recebido do esperado':'Pago de planejado'}</span><b class="num ${!ein&&x.real>x.plan?'neg-t':''}">${brl(x.real)} de ${brl(x.plan)}</b></div>
     ${x.desc?`<div class="card" style="display:flex;flex-direction:column;gap:4px"><span class="sub">${ein?'Esperado':'Planejado'}</span><span>${esc(x.desc)}</span></div>`:''}
+    ${!ein&&x.itens&&x.itens.length?`<div class="lbl">Planejado por item</div><div class="list">${x.itens.map(q=>`<${adm()&&d.status!=='fechada'?'button data-act="planoitem" data-c="'+esc(q.cat)+'"':'div'} class="row"><div class="grow"><div class="t wrap">${esc(catItem(q.cat))}</div>${q.desc?`<div class="s">${esc(q.desc)}</div>`:''}</div><span class="num">${brl(q.v)}</span></${adm()&&d.status!=='fechada'?'button':'div'}>`).join('')}</div>${ps.length?'<div class="lbl">Pago</div>':''}`:''}
     ${syn?`<div class="list"><div class="row"><div class="grow"><div class="t">${syn[0]}</div><div class="s">${syn[1]}</div></div><span class="num pos-t">+ ${brl(syn[2])}</span></div></div>`:ps.length?`<div class="list">${ps.map(l=>`<button class="row" data-act="ldet" data-v="${l.id}"><div class="grow"><div class="t wrap">${esc(l.desc||l.cat)}</div><div class="s">${l.dia?dd(l.dia):''}${l.obs?' · '+esc(l.obs.length>40?l.obs.slice(0,40)+'…':l.obs):''}</div></div><div class="right"><span class="num ${ein?'pos-t':''}">${ein?'+ ':'− '}${brl(l.valor)}</span>${ein?'':l.comp?clip(''):'<span class="pill warn">Sem comprovante</span>'}</div></button>`).join('')}</div>`:`<div class="card sub">${ein?'Nenhuma entrada nesta categoria ainda.':'Nenhuma despesa nesta categoria ainda.'}</div>`}
     ${(()=>{const can=adm()&&d.status!=='fechada'&&!(ein&&s.cat==='Lounges'),integr=ein&&(s.cat==='Ingressos'||s.cat==='Bar'||s.cat==='Lounges');
       if(s.confirmDelCat)return `<p class="note">Excluir a categoria "${esc(s.cat)}" desta noite? Sai o ${ein?'esperado':'planejado'} (${brl(x.plan)})${ps.length?` e também ${ps.length} ${ein?(ps.length>1?'entradas':'entrada'):(ps.length>1?'despesas':'despesa')} (${brl(sum(ps))}) lançadas nela`:''}. Não dá para desfazer.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="delcatok">Sim, excluir tudo</button><button class="ghost" data-act="delcatno">Não</button>`;
       if(!adm()&&d.status!=='fechada'&&!(ein&&s.cat==='Lounges'))return `<button class="ghost" data-act="preq">Pedir alteração do ${ein?'esperado':'planejado'}</button><button class="ghost" data-act="close">Fechar</button>`;
-      return `${can?`<button class="ghost" data-act="planoedit">${ein?'Mudar esperado':'Mudar planejado'}</button>${integr?'':`<button class="ghost" style="color:var(--neg)" data-act="delcatask">Excluir categoria</button>`}`:''}<button class="ghost" data-act="close">Fechar</button>`})()}`}
+      return `${can?(!ein&&x.itens&&x.itens.length?`<button class="ghost" data-act="planoadd">Adicionar item</button>`:`<button class="ghost" data-act="planoedit">${ein?'Mudar esperado':'Mudar planejado'}</button>`)+`${integr?'':`<button class="ghost" style="color:var(--neg)" data-act="delcatask">Excluir categoria</button>`}`:''}<button class="ghost" data-act="close">Fechar</button>`})()}`}
   if(s.mode==='ldet'){const l=S.lancs.find(q=>q.id===s.lid),i=l.tipo==='in',a=adm();
     const link=l.comp?`<button class="link" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>';
     const R=[['Valor',`<span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(l.valor)}</span>`],['Categoria',esc(l.cat)],l.dia&&['Data',dd(l.dia)],['Evento',esc(l.alvo==='aporte'?'Aporte de '+nomeSoc(l.socio):i&&l.alvo==='geral'?'Entradas gerais':alvoTxt(l.alvo))],['Lançado por',esc(l.por?nomeSoc(l.por):'Administrador')],l.lounge&&['Destino',esc((()=>{const g=S.lounges.find(x=>x.id===l.lounge);return g?lgName(g)+' · '+g.cliente:'Lounge'})())],l.obs&&['Descrição',esc(l.obs)],(!i||l.comp||a)&&['Comprovante',link]].filter(Boolean);
@@ -1804,8 +1811,8 @@ function save(){
   if(s.mode==='nplan'&&s.req){const d=getD(s.did),ex=d.plano.find(x=>x.cat===s.cat),v=parseVal(s.valor),ds=(s.obs||'').trim();
     S.pedidos.push({id:S.nextPed++,tipo:'plano',socio:S.me,did:s.did,alvo:s.did,cat:s.cat,kind:'out',de:ex?ex.v:0,para:v,desc:ds,justif:s.motivo.trim(),novo:!ex,status:'pendente'});
     notify('admin',`${nomeSoc(S.me)} pediu ${ex?'alterar':'incluir'} ${s.cat} no planejado: ${brl(v)}`);closeSheet();toast('Pedido enviado. Só entra no planejado depois que o administrador aprovar.');render(true);return}
-  if(s.mode==='nplan'){const d=getD(s.did),arr=s.kind==='in'?d.planoIn:d.plano,p=arr.find(x=>x.cat===s.cat),v=parseVal(s.valor),ds=(s.obs||'').trim();
-    if(p){p.v=v;if(ds)p.desc=ds}else arr.push({cat:s.cat,v,desc:ds});agPlano(d);if(s.did==='geral'&&s.kind!=='in')fixoSync(s.cat);closeSheet();toast(`${s.cat} · ${brl(v)} ${s.kind==='in'?'esperado':'planejado'}`);render(true);return}
+  if(s.mode==='nplan'){const d=getD(s.did),arr=s.kind==='in'?d.planoIn:d.plano,it=s.kind==='in'?'':(s.item||'').trim(),nome=it?s.cat+CAT_SEP+it:s.cat,p=arr.find(x=>x.cat===nome),v=parseVal(s.valor),ds=(s.obs||'').trim();
+    if(p){p.v=v;if(ds)p.desc=ds}else arr.push({cat:nome,v,desc:ds});agPlano(d);if(s.did==='geral'&&s.kind!=='in')fixoSync(nome);closeSheet();toast(`${it||s.cat} · ${brl(v)} ${s.kind==='in'?'esperado':'planejado'}`);render(true);return}
   if(s.mode==='plano'){const d=getD(s.did),arr=s.kind==='in'?d.planoIn:d.plano,p=arr.find(x=>x.cat===s.cat),v=parseVal(s.valor);
     if(p){p.v=v;p.desc=(s.obs||'').trim()}else arr.push({cat:s.cat,v,desc:(s.obs||'').trim()});agPlano(d);if(s.did==='geral'&&s.kind!=='in')fixoSync(s.cat);closeSheet();toast(s.kind==='in'?'Esperado atualizado':'Planejamento atualizado');render(true);return}
   if(s.mode==='acesso'&&REAL){acessoReal(s);return}
@@ -2114,12 +2121,15 @@ document.addEventListener('click',e=>{
   else if(a==='delcatask'&&adm()){s.confirmDelCat=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delcatno'){s.confirmDelCat=false;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delcatok'&&adm()){const d=getD(s.did),ein=s.kind==='in',tp=ein?'in':'out';
-    if(ein)d.planoIn=d.planoIn.filter(x=>x.cat!==s.cat);else d.plano=d.plano.filter(x=>x.cat!==s.cat);agPlano(d);if(d.id==='geral'&&!ein)fixoRemover(s.cat);
+    if(ein)d.planoIn=d.planoIn.filter(x=>x.cat!==s.cat);else{const fora=d.plano.filter(x=>catG(x.cat)===s.cat);d.plano=d.plano.filter(x=>catG(x.cat)!==s.cat);if(d.id==='geral')fora.forEach(x=>fixoRemover(x.cat))}agPlano(d);
     S.lancs=S.lancs.filter(l=>!(l.alvo===d.id&&l.cat===s.cat&&l.tipo===tp));closeSheet();toast(`Categoria "${s.cat}" excluída`);render(true)}
   else if(a==='delask'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delno'){s.confirmDel=false;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delok'&&adm()){const l=S.lancs.find(q=>q.id===s.lid),from=s.from;S.lancs=S.lancs.filter(q=>q.id!==s.lid);toast(`${l.tipo==='in'?'Receita':'Despesa'} excluída`);if(from)openSheetRaw({mode:'cat',did:from.did,cat:from.cat,kind:from.kind});else closeSheet();render(true)}
   else if(a==='ldback')openSheetRaw({mode:'cat',did:s.from.did,cat:s.from.cat,kind:s.from.kind})
+  else if(a==='planoitem'&&adm()){const d=getD(s.did),q=d.plano.find(x=>x.cat===t.dataset.c);if(q)openSheetRaw({mode:'plano',did:d.id,cat:q.cat,kind:'out',valor:String(q.v),obs:q.desc||''})}
+  else if(a==='planoadd'&&adm()){openSheetRaw({mode:'nplan',did:s.did,kind:'out',cat:s.cat,valor:'',obs:'',item:''})}
+  else if(a==='delitem'&&adm()&&s&&s.mode==='plano'){const d=getD(s.did);d.plano=d.plano.filter(x=>x.cat!==s.cat);agPlano(d);if(d.id==='geral')fixoRemover(s.cat);closeSheet();toast('Item excluído');render(true)}
   else if(a==='planoedit'&&adm()){const d=getD(s.did),ein=s.kind==='in',p=(ein?d.planoIn:d.plano).find(x=>x.cat===s.cat);openSheetRaw({mode:'plano',did:d.id,cat:s.cat,kind:s.kind||'out',valor:p?String(p.v):'0',obs:p&&p.desc||''})}
   else if(a==='evdel'&&adm())openSheetRaw({mode:'evdel',did:v})
   else if(a==='evdelok'&&s)apagarEvento(s.did)
@@ -2183,6 +2193,7 @@ document.addEventListener('input',e=>{
   else if(id==='tdesc')s.desc=e.target.value;
   else if(id==='venc'||id==='prazo')s[id]=e.target.value;
   else if(id==='ldia')s.dia=e.target.value;
+  else if(id==='plitem')s.item=e.target.value;
   else if(id==='motivo'){s.motivo=e.target.value;if(s.mode==='preq'||s.mode==='nplan')refreshSave()}
   else if(id==='nota')s.nota=e.target.value;
 });
