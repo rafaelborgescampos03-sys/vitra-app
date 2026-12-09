@@ -278,7 +278,7 @@ async function sbCarregarSocios(){
   const rows=await sbRest('GET',S.role==='admin'?'socios?select=*&order=criado_em':'socios_publico?select=*&order=nome');
   S.socios=rows.map(socDoBanco);
   if(S.role!=='admin'){const eu=await sbRest('GET','socios?select=id&perfil_id=eq.'+S.sess.user.id);if(eu[0])S.me=eu[0].id}
-  render(true)}
+  sbFotos().catch(()=>{});render(true)}
 
 /* ===== Caixa e Operação: motor de gravação =====
    O app trabalha em memória e, depois de cada mudança, compara com o que já está salvo e grava só a diferença
@@ -286,8 +286,21 @@ async function sbCarregarSocios(){
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SYN={};
 async function sbCarregarPerfis(){
-  const ps=(await sbRest('GET','perfis?select=id,nome,papel,baloes,ativo'))||[];
-  S.perfis=ps;S.acessosOp=ps.filter(p=>p.papel==='operacao'&&p.ativo).map(p=>({id:p.id,nome:p.nome,email:'',user:p.nome,baloes:p.baloes||[]}))}
+  const ps=(await sbRest('GET','perfis?select=id,nome,papel,baloes,ativo,foto_path'))||[];
+  S.perfis=ps;sbFotos().catch(()=>{});S.acessosOp=ps.filter(p=>p.papel==='operacao'&&p.ativo).map(p=>({id:p.id,nome:p.nome,email:'',user:p.nome,baloes:p.baloes||[]}))}
+/* fotos de perfil: arquivo no bucket "fotos" (pasta = id do usuário), caminho em perfis.foto_path, link temporário assinado */
+async function sbFotos(){
+  const cs=(S.perfis||[]).filter(p=>p.foto_path);if(!cs.length)return;
+  const r=await fetch(SB.url+'/storage/v1/object/sign/fotos',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600,paths:cs.map(p=>p.foto_path)})});
+  const j=await r.json().catch(()=>[]);if(!Array.isArray(j))return;
+  cs.forEach(p=>{const m=j.find(y=>y.path===p.foto_path);if(m&&m.signedURL){const k=chaveDePerfil(p.id);if(k)S.fotos[k]=SB.url+'/storage/v1'+m.signedURL}});render(true)}
+function fotoReduzir(f,lado=512){return new Promise((ok,erro)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const q=Math.min(1,lado/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*q);c.height=Math.round(im.height*q);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):erro(new Error('foto')),'image/jpeg',.85)};im.onerror=()=>erro(new Error('foto'));im.src=u})}
+async function sbSalvarFoto(f){
+  const uid=S.sess.user.id,blob=await fotoReduzir(f),caminho=uid+'/'+crypto.randomUUID()+'.jpg';
+  const r=await fetch(SB.url+'/storage/v1/object/fotos/'+caminho,{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'image/jpeg'},body:blob});
+  if(!r.ok)throw new Error('upload');
+  await sbRest('PATCH','perfis?id=eq.'+uid,{foto_path:caminho});
+  const eu=(S.perfis||[]).find(x=>x.id===uid);if(eu)eu.foto_path=caminho}
 const adminPerfilId=()=>((S.perfis||[]).find(p=>p.papel==='admin')||{}).id;
 const perfilDeChave=k=>!k?null:k==='admin'?adminPerfilId():String(k).startsWith('op_')?String(k).slice(3):((S.socios.find(x=>x.id===k)||{}).perfil||null);
 const chaveDePerfil=pid=>{if(!pid)return '';const p=(S.perfis||[]).find(x=>x.id===pid);if(p&&p.papel==='admin')return 'admin';const so=S.socios.find(x=>x.perfil===pid);if(so)return so.id;return 'op_'+pid};
@@ -797,7 +810,7 @@ function vipFiltrar(){
   document.querySelectorAll('#viplista [data-nome]').forEach(el=>{const ok=!q||el.dataset.nome.includes(q);el.style.display=ok?'':'none';if(ok)n++});
   const z=$('#vipzero');if(z)z.style.display=q&&!n?'':'none';
   const lst=$('#viplista');if(lst)lst.style.display=q&&!n?'none':''}
-const lgFalta=s=>{const f=[],dg=x=>String(x||'').replace(/\D/g,'');if((s.cliente||'').trim().length<2)f.push('o nome de quem comprou');const c=dg(s.cpf).length;if(c&&c!==11&&c!==14)f.push('CPF completo (11 números) ou CNPJ (14)');if(dg(s.tel).length&&dg(s.tel).length<10)f.push('telefone com DDD');if((s.email||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()))f.push('e-mail válido');if(!(parseVal(s.valor)>0))f.push('o valor');if(String(s.consumo).trim()===''||!(parseVal(s.consumo)>=0))f.push('a consumação');if(!/^\d{1,3}$/.test(String(s.entradas).trim()))f.push('a quantidade de entradas');return f};
+const lgFalta=s=>{const f=[],dg=x=>String(x||'').replace(/\D/g,'');if((s.cliente||'').trim().length<2)f.push('o nome de quem comprou');const c=dg(s.cpf).length;if(c!==11&&c!==14)f.push('CPF completo (11 números) ou CNPJ (14)');if(dg(s.tel).length<10)f.push('telefone com DDD');if((s.email||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()))f.push('e-mail válido');if(!(parseVal(s.valor)>0))f.push('o valor');if(String(s.consumo).trim()===''||!(parseVal(s.consumo)>=0))f.push('a consumação');if(!/^\d{1,3}$/.test(String(s.entradas).trim()))f.push('a quantidade de entradas');return f};
 const cpfFmt=v=>{const d=String(v||'').replace(/\D/g,'').slice(0,11);return d.replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/,'$1.$2.$3-$4')};
 const vipStat=did=>{const l=S.vips.filter(v=>v.did===did);return {n:l.length,e:l.filter(v=>v.entrou).length}};
 const LOTA_MAX=400,PDF_LISTA_VIP=false;
@@ -1555,7 +1568,7 @@ function sheetHTML(){
   if(s.mode==='lgdet'){const g=S.lounges.find(x=>x.id===s.lid),d=getD(g.did),p=lgPaid(g.id),f=Math.max(0,g.valor-p),pays=S.lancs.filter(l=>l.lounge===g.id&&l.tipo==='in').sort((x,y)=>(x.dia||'')<(y.dia||'')?-1:1),a=adm();
     const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
     return `<div class="grab"></div><h3 class="sh">${lgName(g)} · ${dayShort(d.dia)}</h3>
-    <div class="list">${[['Cliente',esc(g.cliente)],...lgDados(g).slice(1),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`],['Pago',`<span class="num pos-t">${brl(p)}</span>`],['Falta pagar',`<span class="num ${f>0?'neg-t':''}">${brl(f)}</span>`]].map(row).join('')}</div>
+    <div class="list">${[['Cliente',esc(g.cliente)],['CPF',g.cpf?esc(a?g.cpf:'***.'+String(g.cpf).slice(4,11)+'-**'):'<span class="s">Não informado</span>'],['Telefone',g.tel?esc(g.tel):'<span class="s">Não informado</span>'],...(g.email?[['E-mail',esc(g.email)]]:[]),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`],['Pago',`<span class="num pos-t">${brl(p)}</span>`],['Falta pagar',`<span class="num ${f>0?'neg-t':''}">${brl(f)}</span>`]].map(row).join('')}</div>
     <section class="sec"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>`<div class="row" style="min-height:58px;flex-wrap:wrap;gap:8px"><button data-act="ldet" data-v="${l.id}" aria-label="Detalhes do pagamento" style="flex:1;min-width:140px;display:flex;justify-content:space-between;gap:10px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></button>${l.comp?`<button class="cut" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
     ${a?(s.confirmDel?`<p class="note">Remover o ${lgName(g)} de ${esc(g.cliente)}? Os pagamentos já recebidos continuam no extrato, sem ligação com o lounge.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="lgdelok">Sim, remover</button><button class="ghost" data-act="lgdelno">Não</button>`:`${f>0?`<button class="cta" data-act="lgrec" data-v="${g.id}">Receber pagamento</button>`:''}<button class="ghost" style="color:var(--neg)" data-act="lgdelask">Remover lounge</button>`):''}
     ${s.confirmDel?'':'<button class="ghost" data-act="close">Fechar</button>'}`}
@@ -2180,7 +2193,9 @@ document.addEventListener('change',e=>{
   if(id==='fde'||id==='fate'){S.f[id==='fde'?'de':'ate']=e.target.value;S.allMov=false;render(true);return}
   if(id==='fcat'){S.f.cat=e.target.value;S.allMov=false;render(true);return}
   if(!s)return;
-  if(id==='foto'){const f=e.target.files&&e.target.files[0];if(f){S.fotos[meK()]=URL.createObjectURL(f);$('#sheet').innerHTML=sheetHTML();render(true);toast('Foto atualizada')}return}
+  if(id==='foto'){const f=e.target.files&&e.target.files[0];if(f){const ant=S.fotos[meK()];S.fotos[meK()]=URL.createObjectURL(f);$('#sheet').innerHTML=sheetHTML();render(true);
+    if(!REAL){toast('Foto atualizada');return}
+    sbSalvarFoto(f).then(()=>toast('Foto salva no seu perfil')).catch(()=>{if(ant)S.fotos[meK()]=ant;else delete S.fotos[meK()];$('#sheet').innerHTML=sheetHTML();render(true);toast('Não consegui salvar a foto. Tente de novo.')})}return}
   if(id==='dest'){const g=S.lounges.find(x=>x.id===e.target.value);s.lounge=g?g.id:'';if(g){s.cat='Lounges';s.alvo=g.did;if(!s.desc)s.desc=`${lgName(g)} · ${g.cliente}`;if(!s.valor){const f=Math.max(0,g.valor-lgPaid(g.id));if(f)s.valor=String(f)}}$('#sheet').innerHTML=sheetHTML();return}
   if(id==='soc'){s.socio=e.target.value;refreshSave()}
   else if(id==='alvo'){s.alvo=e.target.value;const lg=S.lounges.find(x=>x.id===s.lounge);if(lg&&lg.did!==s.alvo)s.lounge='';if(s.mode==='mov'&&s.tipo==='in'){$('#sheet').innerHTML=sheetHTML()}else refreshSave()}
