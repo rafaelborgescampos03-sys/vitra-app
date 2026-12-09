@@ -1675,6 +1675,7 @@ function sheetHTML(){
   ${adm()?`<div class="seg" style="--n:${opts.length}">${opts.map(([k,l])=>`<button data-act="tipo" data-v="${k}" class="${t===k?'on':''}">${l}</button>`).join('')}</div>`:'<h3 class="sh">Pedir pagamento</h3>'}
   ${adm()?'':`<p class="note">${ped?'O administrador paga e anexa o comprovante.':'Vai para a aprovação do administrador antes de valer.'}</p>`}
   <label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.valor)}" aria-label="Valor"></label>
+  ${adm()?`<label class="lbl" for="ldia">${t==='in'?'Data em que recebemos':'Data em que pagamos'}</label><input class="txt" type="date" id="ldia" value="${esc(s.dia||HOJE)}" aria-label="Data do lançamento">`:''}
   ${ap?'':`<input class="txt" id="desc" placeholder="${ped?'O que é? Ex.: DJ Cesar':'Quem ou o quê? Ex.: DJ Cesar'}" value="${esc(s.desc)}" aria-label="Descrição">
   <textarea class="txt" id="obs" rows="2" placeholder="${t==='in'?'Observação (opcional)':'Descrição do insumo (opcional)'}" aria-label="Descrição detalhada">${esc(s.obs||'')}</textarea>`}
   <div class="lbl">Categoria</div>
@@ -1689,7 +1690,7 @@ function sheetHTML(){
   <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>${adm()?(out?'Lançar pagamento':'Lançar entrada'):(ped?'Enviar pedido':'Enviar para aprovação')}</button>
   <button class="ghost" data-act="close">Cancelar</button>`;
 }
-const baseSheet=o=>({mode:'mov',tipo:adm()?'out':'pedir',valor:'',cat:'',alvo:'',desc:'',obs:'',lounge:'',compUrl:null,socio:'',pix:'',comp:null,venc:'',...o});
+const baseSheet=o=>({mode:'mov',tipo:adm()?'out':'pedir',dia:HOJE,valor:'',cat:'',alvo:'',desc:'',obs:'',lounge:'',compUrl:null,socio:'',pix:'',comp:null,venc:'',...o});
 function openSheet(o={}){
   const s=baseSheet({alvo:o.ctx||'',cat:o.aporte?'Aporte':(o.cat||'')});
   if(o.aporte){s.tipo='in';if(!adm())s.socio=S.me}
@@ -1875,7 +1876,7 @@ function save(){
     const base={id:S.nextPed++,socio:S.me,valor:v,cat:s.cat,alvo:ap?'aporte':s.alvo,desc:s.desc.trim(),obs:(s.obs||'').trim(),anexo:s.comp,anexoUrl:s.compUrl,status:'pendente'};
     S.pedidos.push(s.tipo==='pedir'?{...base,tipo:'pagar',venc:s.venc||null,pix:s.pix.trim()}:{...base,tipo:'lanc',mov:s.tipo,socioAporte:ap?s.socio:''});
     closeSheet();toast('Enviado. Só vale depois que o administrador aprovar.');S.tab='caixa';S.sub='pedidos';go('caixa');return}
-  S.lancs.push(L(s.tipo,v,s.cat,ap?'aporte':s.alvo,s.desc.trim(),ap?s.socio:'',{dia:HOJE,comp:s.comp,compUrl:s.compUrl,obs:(s.obs||'').trim(),lounge:s.tipo==='in'&&s.lounge?s.lounge:null}));
+  S.lancs.push(L(s.tipo,v,s.cat,ap?'aporte':s.alvo,s.desc.trim(),ap?s.socio:'',{dia:/^\d{4}-\d{2}-\d{2}$/.test(s.dia||'')?s.dia:HOJE,comp:s.comp,compUrl:s.compUrl,obs:(s.obs||'').trim(),lounge:s.tipo==='in'&&s.lounge?s.lounge:null}));
   toast(`${s.tipo==='out'?'Pago':'Entrada de'} ${brl(v)} · ${s.desc.trim()||s.cat} · ${ap?nomeSoc(s.socio):alvoTxt(s.alvo)}${s.tipo==='out'&&!s.comp?' · sem comprovante':''}`);
   closeSheet();render(true);
 }
@@ -2157,6 +2158,7 @@ document.addEventListener('input',e=>{
   else if(id==='ttl'){s.titulo=e.target.value;refreshSave()}
   else if(id==='tdesc')s.desc=e.target.value;
   else if(id==='venc'||id==='prazo')s[id]=e.target.value;
+  else if(id==='ldia')s.dia=e.target.value;
   else if(id==='motivo'){s.motivo=e.target.value;if(s.mode==='preq'||s.mode==='nplan')refreshSave()}
   else if(id==='nota')s.nota=e.target.value;
 });
