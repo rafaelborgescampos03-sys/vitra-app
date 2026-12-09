@@ -580,8 +580,9 @@ const caixa=()=>sum(S.lancs.filter(l=>l.tipo==='in'))-sum(S.lancs.filter(l=>l.ti
 const pendentes=()=>S.datas.filter(d=>d.status==='aberta'&&d.dia<=HOJE).sort((a,b)=>a.dia<b.dia?-1:1);
 const abertas=()=>S.datas.filter(d=>d.status==='aberta').sort((a,b)=>a.dia<b.dia?-1:1);
 const sv=a=>a.reduce((s,x)=>s+x.v,0);
-const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extraOut||[])])];
-const catsIn=()=>[...new Set([...CATS_IN,...(S.extraIn||[])])];
+/* categorias do Caixa = padrão + criadas na hora + tudo que está no painel (Despesas gerais e planejado das datas), para o lançamento ligar com o planejado */
+const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extraOut||[]),...(S.geral.plano||[]).map(p=>p.cat),...S.datas.flatMap(d=>(d.plano||[]).map(p=>p.cat)).filter(c=>!ehFixoCat(c))])];
+const catsIn=()=>[...new Set([...CATS_IN,...(S.extraIn||[]),...S.datas.flatMap(d=>(d.planoIn||[]).map(p=>p.cat)).filter(c=>c!=='Ingressos'&&c!=='Bar')])];
 /* Jogo dos clientes: fica desligado até o lançamento (aí troca para true e o balão Clientes aparece) */
 const JOGO_ATIVO=false;
 const OP_ALL=['Lounges','Lista VIP','Bebidas','Lotação',...(JOGO_ATIVO?['Clientes']:[]),'Alertas'];
