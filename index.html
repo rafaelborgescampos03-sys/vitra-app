@@ -393,7 +393,15 @@ const agEvento=(d,campos)=>agFila(()=>sbRest('PATCH','eventos?id=eq.'+d.id,campo
 function agPadrao(agora){if(!REAL)return;clearTimeout(S.tpT);S.tpT=setTimeout(()=>agFila(async()=>{
   await sbRest('DELETE','planejamento_padrao?sentido=in.(saida,entrada)');
   if(S.padrao.length)await sbRest('POST','planejamento_padrao',S.padrao.map(p=>({sentido:'saida',categoria:p.cat,valor:p.v})))}),agora?0:700)}
-const acMsg=s=>`Oi, ${s.nome}! Seu acesso ao Vitra está pronto.\n\nE-mail: ${s.email}\nSenha provisória: ${s.senha}\n\nNa primeira vez que entrar, o app pede para você criar uma senha só sua.`;
+const acMsg=s=>`Oi, ${s.nome}! Seu acesso ao Vitra está pronto.\n\nE-mail: ${s.email}\nSenha provisória: ${s.senha}\n\nEntre pelo app ou pelo site: ${SITE_URL}\nNa primeira vez que entrar, você cria uma senha só sua.`;
+const SITE_URL='https://rafaelborgescampos03-sys.github.io/vitra-app/';
+/* no computador abre o Gmail na conta em que o administrador está logado; no celular, o app de e-mail */
+const acCelular=()=>!!window.VITRA_NATIVE||/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+function acEmailLink(s){
+  const su=encodeURIComponent('Seu acesso ao Vitra'),body=encodeURIComponent(acMsg(s));
+  if(acCelular())return `mailto:${s.email}?subject=${su}&body=${body}`;
+  const de=S.sess&&S.sess.user&&S.sess.user.email;
+  return `https://mail.google.com/mail/?${de?'authuser='+encodeURIComponent(de)+'&':''}view=cm&fs=1&to=${encodeURIComponent(s.email)}&su=${su}&body=${body}`}
 /* usuário sem @ vira e-mail interno (Nome.vitra -> nome.vitra@acesso.vitra.app) */
 const sbEmail=u=>{u=String(u||'').trim().toLowerCase();return u.includes('@')?u:u+'@acesso.vitra.app'};
 function sbEntrar(sess,perfil){
@@ -1370,7 +1378,7 @@ function tdetSheet(s){
 function sheetHTML(){
   const s=S.sheet;
   if(s.mode==='pwforce')return `<div class="grab"></div><h3 class="sh">Crie sua senha</h3><p class="note">Por segurança, troque a senha provisória por uma só sua. Mínimo de 8 caracteres.</p><input class="txt" id="pf1" type="password" placeholder="Nova senha" value="${esc(s.pf1||'')}" aria-label="Nova senha" autocomplete="new-password"><input class="txt" id="pf2" type="password" placeholder="Repita a nova senha" value="${esc(s.pf2||'')}" aria-label="Repita a nova senha" autocomplete="new-password"><button class="cta" data-act="pfsave">Salvar senha</button>`;
-  if(s.mode==='acok')return `<div class="grab"></div><h3 class="sh">Acesso criado</h3><p class="note">${esc(s.email)} já consegue entrar. Mande os dados para ${esc(s.nome)}:</p><div class="card" style="white-space:pre-wrap;user-select:text;font-size:14px;line-height:1.5">${esc(acMsg(s))}</div><a class="cta" style="display:block;text-align:center;text-decoration:none" href="mailto:${esc(s.email)}?subject=${encodeURIComponent('Seu acesso ao Vitra')}&body=${encodeURIComponent(acMsg(s))}">Enviar por e-mail</a><button class="ghost" data-act="acshare">WhatsApp ou outro app</button><button class="ghost" data-act="close">Concluir</button>`;
+  if(s.mode==='acok')return `<div class="grab"></div><h3 class="sh">Acesso criado</h3><p class="note">${esc(s.email)} já consegue entrar. O e-mail para ${esc(s.nome)} está pronto: é só abrir e apertar Enviar.</p><div class="card" style="white-space:pre-wrap;user-select:text;font-size:14px;line-height:1.5">${esc(acMsg(s))}</div><a class="cta" style="display:block;text-align:center;text-decoration:none" href="${esc(acEmailLink(s))}" ${acCelular()?'':'target="_blank" rel="noopener"'}>${acCelular()?'Abrir e-mail pronto':'Abrir no Gmail'}</a><button class="ghost" data-act="acshare">WhatsApp ou outro app</button><button class="ghost" data-act="close">Concluir</button>`;
   if(s.mode==='preq'){const d=getD(s.did),ein=s.kind==='in';
     return `<div class="grab"></div><h3 class="sh">Alterar ${ein?'esperado':'planejado'} · ${esc(s.cat)}</h3>
     <p class="note">Só muda depois que o administrador aprovar. Hoje está em ${brl(s.de)}.</p>
