@@ -1716,7 +1716,7 @@ function sheetHTML(){
   ${t==='in'&&!ap&&adm()&&s.alvo&&s.alvo!=='geral'?`<div class="lbl">Destino do dinheiro</div><select class="sel" id="dest" aria-label="Destino do dinheiro"><option value="">Geral</option>${S.lounges.filter(g=>g.did===s.alvo).sort((x,y)=>x.num-y.num).map(g=>`<option value="${g.id}" ${s.lounge===g.id?'selected':''}>${lgName(g)} · ${esc(g.cliente)} (falta ${brl(Math.max(0,g.valor-lgPaid(g.id)))})</option>`).join('')}</select>`:''}
   ${ped?`<div class="lbl">Chave Pix de quem vai receber</div><input class="txt" id="pix" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória" value="${esc(s.pix)}" aria-label="Chave Pix">
     <label class="lbl" for="venc">Pagar até (opcional)</label><input class="txt" type="date" id="venc" value="${esc(s.venc)}">`:''}
-  ${ap?'':attach(s,ped?'Anexar nota, boleto ou contrato':out?'Anexar comprovante':'Anexar comprovante (opcional)')}
+  ${attach(s,ped?'Anexar nota, boleto ou contrato':out?'Anexar comprovante':ap?'Anexar comprovante do aporte (opcional)':'Anexar comprovante (opcional)')}
   <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>${adm()?(out?'Lançar pagamento':'Lançar entrada'):(ped?'Enviar pedido':'Enviar para aprovação')}</button>
   <button class="ghost" data-act="close">Cancelar</button>`;
 }
