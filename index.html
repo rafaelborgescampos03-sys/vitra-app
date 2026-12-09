@@ -562,7 +562,6 @@ const FIXO_SUF=' (fixo)';
 const ehFixoCat=c=>String(c).endsWith(FIXO_SUF);
 const fixoBase=c=>String(c).slice(0,-FIXO_SUF.length);
 const fixoDatas=()=>S.datas.filter(d=>ehFixa(d)&&d.status!=='fechada'&&d.dia>=HOJE);
-const fixoPago=c=>sum(custosD('geral').filter(l=>l.cat===fixoBase(c)))/Math.max(1,S.datas.filter(ehFixa).length);
 const rateioD=d=>ehFixa(d)?Math.round((d.plano||[]).filter(p=>ehFixoCat(p.cat)).reduce((a,p)=>a+p.v,0)*100)/100:0;
 function fixoSync(cat,desc){const g=S.geral.plano.find(x=>x.cat===cat);if(!g)return;const ds=fixoDatas();if(!ds.length)return;
   const v=Math.round(g.v/ds.length*100)/100,nome=cat+FIXO_SUF;
@@ -570,11 +569,12 @@ function fixoSync(cat,desc){const g=S.geral.plano.find(x=>x.cat===cat);if(!g)ret
 function fixoRemover(cat){const nome=cat+FIXO_SUF;fixoDatas().forEach(d=>{if(d.plano.some(x=>x.cat===nome)){d.plano=d.plano.filter(x=>x.cat!==nome);agPlano(d)}})}
 const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in'&&!l.lounge);
 const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
-const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+lgReceita(d.id)+sum(extrasD(d.id))-sum(custosD(d.id));
+/* resultado = receitas − custo fixo ESPERADO da data − custos não fixos já PAGOS */
+const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+lgReceita(d.id)+sum(extrasD(d.id))-sum(custosD(d.id))-rateioD(d);
 const invest=()=>sum(S.lancs.filter(l=>(l.alvo==='geral'||l.alvo==='pre')&&l.tipo==='out'));
 const fixos=()=>sum(S.lancs.filter(l=>l.alvo==='fixo'&&l.tipo==='out'));
 const fechadas=()=>S.datas.filter(d=>d.status==='fechada').sort((a,b)=>b.dia<a.dia?-1:1);
-const recuperado=()=>fechadas().reduce((s,d)=>s+resultado(d),0)-fixos();
+const recuperado=()=>fechadas().reduce((s,d)=>s+resultado(d)+rateioD(d),0)-fixos();
 const aportado=id=>sum(S.lancs.filter(l=>l.alvo==='aporte'&&(!id||l.socio===id)));
 const caixa=()=>sum(S.lancs.filter(l=>l.tipo==='in'))-sum(S.lancs.filter(l=>l.tipo==='out'))+fechadas().reduce((s,d)=>s+d.ing+d.bar,0);
 const pendentes=()=>S.datas.filter(d=>d.status==='aberta'&&d.dia<=HOJE).sort((a,b)=>a.dia<b.dia?-1:1);
@@ -595,8 +595,8 @@ const alvoTxt=a=>a==='geral'?'Despesas gerais':a==='pre'?'Antes da abertura':a==
 const pedAberto=p=>p.status==='pendente'||(p.tipo==='pagar'&&p.status==='aprovado');
 const pedPend=()=>S.pedidos.filter(p=>pedAberto(p)&&(adm()||p.socio===S.me));
 const pedTar=()=>S.pedidos.filter(p=>(p.tipo==='plano'||p.tipo==='tarefa')&&p.status==='pendente'&&(adm()||p.socio===S.me));
-const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat);cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
-  return cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:ehFixoCat(c)?fixoPago(c):sum(cs.filter(l=>l.cat===c))}))};
+const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat).filter(c=>!ehFixoCat(c));cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
+  const base=cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:sum(cs.filter(l=>l.cat===c))}));return d.id!=='geral'&&rateioD(d)>0?[{cat:'Custo fixo',plan:rateioD(d),desc:'',real:rateioD(d),fixo:true},...base]:base};
 const lateT=t=>t.status==='fazer'&&t.prazo&&t.prazo<HOJE;
 
 /* ---------- hub ---------- */
@@ -1162,7 +1162,7 @@ function planBlock(d,edit,add,limit,title){
   const ls=planLines(d),pt=ls.reduce((s,x)=>s+x.plan,0),rt=ls.reduce((s,x)=>s+x.real,0);
   const tag='button';
   return `<section class="sec"><div class="sechead"><div class="hh">${add?`<button class="plus" data-act="newplan" data-d="${d.id}" data-kind="out" aria-label="${adm()?'Adicionar categoria ao planejado':'Pedir nova categoria no planejado'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>`:''}<h2>${title||'Planejado × pago'}</h2></div><span class="sub num">${brl(rt)} de ${brl(pt)}</span></div>
-  <div class="list">${(limit&&!S.cmore?ls.slice(0,3):ls).map(x=>{const p=x.plan?Math.min(100,x.real/x.plan*100):(x.real?100:0),over=x.real>x.plan;
+  <div class="list">${(limit&&!S.cmore?ls.slice(0,3):ls).map(x=>{if(x.fixo)return `<button class="row plan" data-act="fixolista" data-d="${d.id}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">Custo fixo</span><span class="num s">${brl(x.plan)}</span></div><div class="s" style="color:var(--muted)">Parte desta data nos custos fixos da casa</div></button>`;const p=x.plan?Math.min(100,x.real/x.plan*100):(x.real?100:0),over=x.real>x.plan;
     return `<${tag} class="row plan" data-act="catev" data-d="${d.id}" data-cat="${esc(x.cat)}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">${esc(x.cat)}${d.id==='geral'?' <span style="color:var(--muted);font-weight:500">(fixo)</span>':''}${(()=>{const ps=custosD(d.id).filter(l=>l.cat===x.cat);if(!ps.length)return '';const falta=ps.some(l=>!l.comp);return ` <span class="clip" style="${falta?'color:var(--neg)':''}" title="${falta?'Falta comprovante':'Com comprovante'}" aria-label="${falta?'Falta comprovante':'Com comprovante'}">${ico(CLIP_D).replace('width="20" height="20"','width="14" height="14"')}</span>`})()}</span><span class="num s ${over?'neg-t':''}">${brl(x.real)} de ${brl(x.plan)}</span></div><div class="bar sm"><i style="width:${p}%;${over?'background:var(--neg)':''}"></i></div></${tag}>`}).join('')}</div>
   ${limit&&ls.length>3?moreBtn('cmore',S.cmore,ls.length-3):''}</section>`;
 }
@@ -1173,7 +1173,7 @@ function detalhe(){
   return `<button class="back" data-act="back">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${fe?'Fechada':futuro?'Ainda não aconteceu':'Aguardando fechamento'}</div></div>${(()=>{const ls=planLines(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0);if(!pt||!rt)return '';const df=Math.round((pt-rt)/pt*100),ab=df>=0;return `<div style="text-align:right;flex:none"><div class="num ${ab?'pos-t':'neg-t'}" style="font:600 24px/1 var(--font-display)">${Math.abs(df)}%</div><div class="s" style="color:var(--muted);font-size:12px;margin-top:3px">${ab?'abaixo':'acima'} do projetado</div></div>`})()}</div>
   <section class="result" style="text-align:left;padding:0"><div class="sub">${fe?'Resultado da noite':'Resultado até agora'}</div><div class="big num ${r<0?'neg-t':fe?'pos-t':''}">${sgn(r)}</div></section>
-  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra')return `<p class="note" style="margin:0">Fixo da casa${t==='inauguracao'?' (inauguração)':''}, já nas despesas planejadas: <b class="num">− ${brl(rt)}</b> · Resultado depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p>`;return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
+  ${tipoD(d)==='extra'?'<p class="note" style="margin:0">Data extra: o custo fixo da casa não entra.</p>':''}
   ${tk.length?`<section class="sec"><h2>Tarefas desta data</h2><div class="list">${tk.map(t=>taskRow(t,adm())).join('')}</div></section>`:''}
   ${planBlock(d,adm()&&!fe,!fe,true)}
   ${entBlock(d,adm()&&!fe,adm()&&!fe,true)}
@@ -1392,7 +1392,7 @@ function alvoSelect(s,onlyDates,blank){
 }
 function sheetOk(){
   const s=S.sheet;
-  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','evtipo','reacesso','gacessos','gaedit','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
+  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','evtipo','fixolista','reacesso','gacessos','gaedit','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
   if(s.mode==='nbeb')return !!(s.nome||'').trim()&&parseInt(String(s.qtd).replace(/\D/g,''),10)>0;
   if(s.mode==='nvip')return vipFalta(s).length===0;
   if(s.mode==='cadforce')return cadFalta(s).length===0;
@@ -1583,6 +1583,11 @@ function sheetHTML(){
     <label class="money"><span>%</span><input id="ns-pct" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.pct)}" aria-label="Participação em porcentagem"></label>
     <p class="note">Hoje a soma das participações é ${String(tot).replace('.',',')}%.${np?` Com ${esc(s.nome||'o novo sócio')} vai para ${String(nt).replace('.',',')}%${nt!==100?', então vale rever as outras participações':''}.`:''}</p>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Adicionar sócio</button><button class="ghost" data-act="close">Cancelar</button>`}
+  if(s.mode==='fixolista'){const d=getD(s.did),fl=(d.plano||[]).filter(q=>ehFixoCat(q.cat));
+    return `<div class="grab"></div><h3 class="sh">Custo fixo · ${dTit(d)}</h3><p class="note">Parte desta data nos custos fixos da casa. O resultado da noite já desconta este valor.</p>
+    <div class="list">${fl.map(q=>`<div class="row" style="min-height:46px"><div class="grow"><div class="t">${esc(fixoBase(q.cat))}</div>${q.desc?`<div class="s">${esc(q.desc)}</div>`:''}</div><span class="num">${brl(q.v)}</span></div>`).join('')||'<div class="card sub">Nenhum custo fixo nesta data.</div>'}</div>
+    <div class="card" style="display:flex;justify-content:space-between"><span class="sub">Total</span><b class="num">${brl(rateioD(d))}</b></div>
+    <button class="ghost" data-act="close">Fechar</button>`}
   if(s.mode==='evtipo'){const d=getD(s.did);
     return `<div class="grab"></div><h3 class="sh">Tipo da data</h3><p class="note">${dayShort(d.dia)} hoje é ${TIPO_NOME[tipoD(d)].toLowerCase()}. Só as datas fixas, contando a inauguração, dividem o custo fixo da casa (${FIXAS_MAX} no total).</p>
     <div class="list">${['fixa','inauguracao','extra'].map(k=>`<button class="row" data-act="evtiposet" data-v="${k}"><div class="grow"><div class="t">${TIPO_NOME[k]}</div><div class="s">${k==='extra'?'O custo fixo não entra':'Conta nas '+FIXAS_MAX+' e divide o custo fixo (1/'+FIXAS_MAX+')'}</div></div>${tipoD(d)===k?'<span class="pill pos">Atual</span>':''}</button>`).join('')}</div>
@@ -1960,6 +1965,7 @@ document.addEventListener('click',e=>{
   else if(a==='evtipo2'&&adm()&&s&&s.mode==='nevento'){s.tipo=v;s.troca='';$('#sheet').innerHTML=sheetHTML()}
   else if(a==='evtroca'&&adm()&&s&&s.mode==='nevento'){s.troca=v;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='evtipo'&&adm())openSheetRaw({mode:'evtipo',did:v})
+  else if(a==='fixolista')openSheetRaw({mode:'fixolista',did:t.dataset.d})
   else if(a==='evtiposet'&&adm()&&s&&s.mode==='evtipo'){const d=getD(s.did);if(!d||tipoD(d)===v){closeSheet();return}
     if(v!=='extra'&&tipoD(d)==='extra'&&fixasN()>=FIXAS_MAX){toast(`Já são ${FIXAS_MAX} datas fixas. Mude outra para extra antes.`);return}
     if(v==='inauguracao'&&temInaug()){toast('Já existe uma inauguração');return}
