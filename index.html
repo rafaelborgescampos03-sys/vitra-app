@@ -556,8 +556,12 @@ const tipoD=d=>d.tipo||'fixa';
 const ehFixa=d=>tipoD(d)!=='extra';
 const fixasN=()=>S.datas.filter(ehFixa).length;
 const temInaug=()=>S.datas.some(d=>tipoD(d)==='inauguracao');
-const poolFixo=()=>sum(custosD('geral'));
-const rateioD=d=>ehFixa(d)?Math.round(poolFixo()/FIXAS_MAX*100)/100:0;
+/* cada custo fixo da casa é dividido, em partes iguais, só entre as datas fixas daquele dia para a frente (datas que já passaram não recebem) */
+const fixoItens=()=>custosD('geral');
+const fixoRestantes=l=>S.datas.filter(d=>ehFixa(d)&&(!l.dia||d.dia>=l.dia)).length;
+const fixoParte=(l,d)=>{if(!ehFixa(d)||(l.dia&&d.dia<l.dia))return 0;const n=fixoRestantes(l);return n?l.valor/n:0};
+const fixoLinhas=d=>fixoItens().map(l=>({l,v:fixoParte(l,d)})).filter(x=>x.v>0.004);
+const rateioD=d=>Math.round(fixoLinhas(d).reduce((a,x)=>a+x.v,0)*100)/100;
 /* o dinheiro recebido de um lounge fica nos pagamentos do lounge (e no caixa); a receita do lounge na data é o valor inteiro da venda */
 const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in'&&!l.lounge);
 const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
@@ -1163,7 +1167,9 @@ function detalhe(){
   return `<button class="back" data-act="back">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${fe?'Fechada':futuro?'Ainda não aconteceu':'Aguardando fechamento'}</div></div>${(()=>{const ls=planLines(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0);if(!pt||!rt)return '';const df=Math.round((pt-rt)/pt*100),ab=df>=0;return `<div style="text-align:right;flex:none"><div class="num ${ab?'pos-t':'neg-t'}" style="font:600 24px/1 var(--font-display)">${Math.abs(df)}%</div><div class="s" style="color:var(--muted);font-size:12px;margin-top:3px">${ab?'abaixo':'acima'} do projetado</div></div>`})()}</div>
   <section class="result" style="text-align:left;padding:0"><div class="sub">${fe?'Resultado da noite':'Resultado até agora'}</div><div class="big num ${r<0?'neg-t':fe?'pos-t':''}">${sgn(r)}</div></section>
-  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra')return `<p class="note" style="margin:0">Fixo da casa (1/${FIXAS_MAX})${t==='inauguracao'?' · inauguração':''}: <b class="num">− ${brl(rt)}</b> · Depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p>`;return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
+  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra'){const fl=fixoLinhas(d);return `<section class="sec"><div class="sechead"><div class="hh"><h2>Fixo da casa${t==='inauguracao'?' · inauguração':''}</h2></div><span class="sub num">− ${brl(rt)}</span></div>
+    ${fl.length?`<div class="list">${fl.map(x=>`<div class="row" style="min-height:46px"><div class="grow"><div class="t">${esc(x.l.desc||x.l.cat)} <span style="color:var(--muted);font-weight:500">(fixo)</span></div><div class="s">${brl(x.l.valor)} ÷ ${fixoRestantes(x.l)} datas</div></div><span class="num">− ${brl(x.v)}</span></div>`).join('')}</div>`:'<p class="note" style="margin:0">Nenhum custo fixo lançado em Despesas gerais.</p>'}
+    <p class="note" style="margin:0">Depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p></section>`}return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
   ${tk.length?`<section class="sec"><h2>Tarefas desta data</h2><div class="list">${tk.map(t=>taskRow(t,adm())).join('')}</div></section>`:''}
   ${planBlock(d,adm()&&!fe,!fe,true)}
   ${entBlock(d,adm()&&!fe,adm()&&!fe,true)}
