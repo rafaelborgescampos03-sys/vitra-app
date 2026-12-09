@@ -556,13 +556,18 @@ const tipoD=d=>d.tipo||'fixa';
 const ehFixa=d=>tipoD(d)!=='extra';
 const fixasN=()=>S.datas.filter(ehFixa).length;
 const temInaug=()=>S.datas.some(d=>tipoD(d)==='inauguracao');
-/* cada custo fixo da casa é dividido, em partes iguais, só entre as datas fixas daquele dia para a frente (datas que já passaram não recebem) */
-const fixoItens=()=>custosD('geral');
-const fixoRestantes=l=>S.datas.filter(d=>ehFixa(d)&&(!l.dia||d.dia>=l.dia)).length;
-const fixoParte=(l,d)=>{if(!ehFixa(d)||(l.dia&&d.dia<l.dia))return 0;const n=fixoRestantes(l);return n?l.valor/n:0};
-const fixoLinhas=d=>fixoItens().map(l=>({l,v:fixoParte(l,d)})).filter(x=>x.v>0.004);
-const rateioD=d=>Math.round(fixoLinhas(d).reduce((a,x)=>a+x.v,0)*100)/100;
-/* o dinheiro recebido de um lounge fica nos pagamentos do lounge (e no caixa); a receita do lounge na data é o valor inteiro da venda */
+/* custos fixos da casa (planejados em Despesas gerais): cada um vira uma linha "(fixo)" no planejado de cada data fixa que ainda vai acontecer,
+   dividido em partes iguais entre essas datas. Datas que já passaram ou fecharam não mudam. */
+const FIXO_SUF=' (fixo)';
+const ehFixoCat=c=>String(c).endsWith(FIXO_SUF);
+const fixoBase=c=>String(c).slice(0,-FIXO_SUF.length);
+const fixoDatas=()=>S.datas.filter(d=>ehFixa(d)&&d.status!=='fechada'&&d.dia>=HOJE);
+const fixoPago=c=>sum(custosD('geral').filter(l=>l.cat===fixoBase(c)))/Math.max(1,S.datas.filter(ehFixa).length);
+const rateioD=d=>ehFixa(d)?Math.round((d.plano||[]).filter(p=>ehFixoCat(p.cat)).reduce((a,p)=>a+p.v,0)*100)/100:0;
+function fixoSync(cat,desc){const g=S.geral.plano.find(x=>x.cat===cat);if(!g)return;const ds=fixoDatas();if(!ds.length)return;
+  const v=Math.round(g.v/ds.length*100)/100,nome=cat+FIXO_SUF;
+  ds.forEach(d=>{const p=d.plano.find(x=>x.cat===nome);if(p){p.v=v;p.desc=g.desc||p.desc}else d.plano.push({cat:nome,v,desc:g.desc||''});agPlano(d)})}
+function fixoRemover(cat){const nome=cat+FIXO_SUF;fixoDatas().forEach(d=>{if(d.plano.some(x=>x.cat===nome)){d.plano=d.plano.filter(x=>x.cat!==nome);agPlano(d)}})}
 const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in'&&!l.lounge);
 const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
 const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+lgReceita(d.id)+sum(extrasD(d.id))-sum(custosD(d.id));
@@ -590,7 +595,7 @@ const pedAberto=p=>p.status==='pendente'||(p.tipo==='pagar'&&p.status==='aprovad
 const pedPend=()=>S.pedidos.filter(p=>pedAberto(p)&&(adm()||p.socio===S.me));
 const pedTar=()=>S.pedidos.filter(p=>(p.tipo==='plano'||p.tipo==='tarefa')&&p.status==='pendente'&&(adm()||p.socio===S.me));
 const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat);cs.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
-  return cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:sum(cs.filter(l=>l.cat===c))}))};
+  return cats.map(c=>({cat:c,plan:(d.plano.find(p=>p.cat===c)||{v:0}).v,desc:(d.plano.find(p=>p.cat===c)||{}).desc||'',real:ehFixoCat(c)?fixoPago(c):sum(cs.filter(l=>l.cat===c))}))};
 const lateT=t=>t.status==='fazer'&&t.prazo&&t.prazo<HOJE;
 
 /* ---------- hub ---------- */
@@ -1167,9 +1172,7 @@ function detalhe(){
   return `<button class="back" data-act="back">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${fe?'Fechada':futuro?'Ainda não aconteceu':'Aguardando fechamento'}</div></div>${(()=>{const ls=planLines(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0);if(!pt||!rt)return '';const df=Math.round((pt-rt)/pt*100),ab=df>=0;return `<div style="text-align:right;flex:none"><div class="num ${ab?'pos-t':'neg-t'}" style="font:600 24px/1 var(--font-display)">${Math.abs(df)}%</div><div class="s" style="color:var(--muted);font-size:12px;margin-top:3px">${ab?'abaixo':'acima'} do projetado</div></div>`})()}</div>
   <section class="result" style="text-align:left;padding:0"><div class="sub">${fe?'Resultado da noite':'Resultado até agora'}</div><div class="big num ${r<0?'neg-t':fe?'pos-t':''}">${sgn(r)}</div></section>
-  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra'){const fl=fixoLinhas(d);return `<section class="sec"><div class="sechead"><div class="hh"><h2>Fixo da casa${t==='inauguracao'?' · inauguração':''}</h2></div><span class="sub num">− ${brl(rt)}</span></div>
-    ${fl.length?`<div class="list">${fl.map(x=>`<div class="row" style="min-height:46px"><div class="grow"><div class="t">${esc(x.l.desc||x.l.cat)} <span style="color:var(--muted);font-weight:500">(fixo)</span></div><div class="s">${brl(x.l.valor)} ÷ ${fixoRestantes(x.l)} datas</div></div><span class="num">− ${brl(x.v)}</span></div>`).join('')}</div>`:'<p class="note" style="margin:0">Nenhum custo fixo lançado em Despesas gerais.</p>'}
-    <p class="note" style="margin:0">Depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p></section>`}return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
+  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra')return `<p class="note" style="margin:0">Fixo da casa${t==='inauguracao'?' (inauguração)':''}, já nas despesas planejadas: <b class="num">− ${brl(rt)}</b> · Resultado depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p>`;return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
   ${tk.length?`<section class="sec"><h2>Tarefas desta data</h2><div class="list">${tk.map(t=>taskRow(t,adm())).join('')}</div></section>`:''}
   ${planBlock(d,adm()&&!fe,!fe,true)}
   ${entBlock(d,adm()&&!fe,adm()&&!fe,true)}
@@ -1777,9 +1780,9 @@ function save(){
     S.pedidos.push({id:S.nextPed++,tipo:'plano',socio:S.me,did:s.did,alvo:s.did,cat:s.cat,kind:'out',de:ex?ex.v:0,para:v,desc:ds,justif:s.motivo.trim(),novo:!ex,status:'pendente'});
     notify('admin',`${nomeSoc(S.me)} pediu ${ex?'alterar':'incluir'} ${s.cat} no planejado: ${brl(v)}`);closeSheet();toast('Pedido enviado. Só entra no planejado depois que o administrador aprovar.');render(true);return}
   if(s.mode==='nplan'){const d=getD(s.did),arr=s.kind==='in'?d.planoIn:d.plano,p=arr.find(x=>x.cat===s.cat),v=parseVal(s.valor),ds=(s.obs||'').trim();
-    if(p){p.v=v;if(ds)p.desc=ds}else arr.push({cat:s.cat,v,desc:ds});agPlano(d);closeSheet();toast(`${s.cat} · ${brl(v)} ${s.kind==='in'?'esperado':'planejado'}`);render(true);return}
+    if(p){p.v=v;if(ds)p.desc=ds}else arr.push({cat:s.cat,v,desc:ds});agPlano(d);if(s.did==='geral'&&s.kind!=='in')fixoSync(s.cat);closeSheet();toast(`${s.cat} · ${brl(v)} ${s.kind==='in'?'esperado':'planejado'}`);render(true);return}
   if(s.mode==='plano'){const d=getD(s.did),arr=s.kind==='in'?d.planoIn:d.plano,p=arr.find(x=>x.cat===s.cat),v=parseVal(s.valor);
-    if(p){p.v=v;p.desc=(s.obs||'').trim()}else arr.push({cat:s.cat,v,desc:(s.obs||'').trim()});agPlano(d);closeSheet();toast(s.kind==='in'?'Esperado atualizado':'Planejamento atualizado');render(true);return}
+    if(p){p.v=v;p.desc=(s.obs||'').trim()}else arr.push({cat:s.cat,v,desc:(s.obs||'').trim()});agPlano(d);if(s.did==='geral'&&s.kind!=='in')fixoSync(s.cat);closeSheet();toast(s.kind==='in'?'Esperado atualizado':'Planejamento atualizado');render(true);return}
   if(s.mode==='acesso'&&REAL){acessoReal(s);return}
   if(s.mode==='acesso'&&s.tipo==='op'){const c=credAcesso(s.nome,s.nasc),nm=c.user.split('.')[0];S.acessosOp.push({id:'a'+Date.now().toString(36),nome:nm,email:s.email.trim(),user:c.user,baloes:OP_ALL.filter(k=>s.baloes.includes(k))});logEv(`Você liberou a operação para ${nm}`);closeSheet();toast(`Acesso de operação enviado para ${s.email.trim()}`);render(true);return}
   if(s.mode==='acesso'){const c=credAcesso(s.nome,s.nasc);S.acessos=[...(S.acessos||[]),{email:s.email.trim(),user:c.user,h:hhmm()}];logEv(`Você enviou o acesso de ${c.user.split('.')[0]}`);closeSheet();toast(`Acesso enviado para ${s.email.trim()}`);render(true);return}
@@ -1806,7 +1809,10 @@ function save(){
         if(s.tipo!=='extra'&&fixasN()>=FIXAS_MAX){velha=getD(s.troca);if(!velha)throw new Error('sem troca');
           await sbRest('PATCH','eventos?id=eq.'+velha.id,{tipo:'extra'});velha.tipo='extra'}
         const r=await sbRest('POST','eventos',{dia:s.dia,nome:(s.tag||'').trim()||null,tipo:s.tipo||'fixa'});
-        const d=dataDoBanco(r[0],[]);d.tipo=s.tipo||'fixa';d.plano=clone(S.padrao);d.planoIn=clone(PADRAO_IN);S.datas.push(d);S.datas.sort((x,y)=>x.dia<y.dia?-1:x.dia>y.dia?1:0);agPlano(d);
+        const d=dataDoBanco(r[0],[]);d.tipo=s.tipo||'fixa';d.plano=clone(S.padrao);d.planoIn=clone(PADRAO_IN);
+        if(d.tipo!=='extra'){const ref=S.datas.find(x=>ehFixa(x)&&x.dia>=HOJE&&x.plano.some(q=>ehFixoCat(q.cat)));
+          S.geral.plano.forEach(g=>{const r=ref&&ref.plano.find(q=>q.cat===g.cat+FIXO_SUF);d.plano.push({cat:g.cat+FIXO_SUF,v:r?r.v:Math.round(g.v/Math.max(1,fixoDatas().length+1)*100)/100,desc:g.desc||''})})}
+        S.datas.push(d);S.datas.sort((x,y)=>x.dia<y.dia?-1:x.dia>y.dia?1:0);agPlano(d);
         let aviso='';
         if(velha){if(!evInfo(velha.id).trava.length){try{await apagarDataSemTela(velha.id);aviso=' · a data que saiu foi apagada'}catch(_){aviso=' · a data que saiu virou extra'}}else aviso=' · a data que saiu virou extra'}
         closeSheet();toast(`Evento criado · ${dayShort(s.dia)}${aviso}`);render(true)
@@ -2082,7 +2088,7 @@ document.addEventListener('click',e=>{
   else if(a==='delcatask'&&adm()){s.confirmDelCat=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delcatno'){s.confirmDelCat=false;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delcatok'&&adm()){const d=getD(s.did),ein=s.kind==='in',tp=ein?'in':'out';
-    if(ein)d.planoIn=d.planoIn.filter(x=>x.cat!==s.cat);else d.plano=d.plano.filter(x=>x.cat!==s.cat);agPlano(d);
+    if(ein)d.planoIn=d.planoIn.filter(x=>x.cat!==s.cat);else d.plano=d.plano.filter(x=>x.cat!==s.cat);agPlano(d);if(d.id==='geral'&&!ein)fixoRemover(s.cat);
     S.lancs=S.lancs.filter(l=>!(l.alvo===d.id&&l.cat===s.cat&&l.tipo===tp));closeSheet();toast(`Categoria "${s.cat}" excluída`);render(true)}
   else if(a==='delask'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='delno'){s.confirmDel=false;$('#sheet').innerHTML=sheetHTML()}
