@@ -372,12 +372,12 @@ async function sbCarregarTarefas(){
   S.notifs=ns.map(n=>({id:n.id,para:meK(),txt:n.texto,tid:n.tarefa_id,lida:n.lida,h:hhmmDe(n.criado_em)}));
   render(true)}
 /* ---- Agenda: datas, planejamento e padrão ---- */
-const dataDoBanco=(r,pl)=>({id:r.id,dia:r.dia,tag:r.nome||'',status:r.status,ing:Number(r.ingressos_valor)||0,bar:Number(r.bar_valor)||0,ingQtd:r.ingressos_qtd||0,barPed:r.bar_pedidos||0,
+const dataDoBanco=(r,pl)=>({id:r.id,dia:r.dia,tag:r.nome||'',tipo:r.tipo||'fixa',status:r.status,ing:Number(r.ingressos_valor)||0,bar:Number(r.bar_valor)||0,ingQtd:r.ingressos_qtd||0,barPed:r.bar_pedidos||0,
   plano:pl.filter(x=>x.sentido==='saida').map(x=>({cat:x.categoria,v:Number(x.valor)||0,desc:x.descricao||''})),
   planoIn:pl.filter(x=>x.sentido==='entrada').map(x=>({cat:x.categoria,v:Number(x.valor)||0,desc:x.descricao||''}))});
 async function sbCarregarAgenda(){
   const [ev,pl,pd]=await Promise.all([sbRest('GET',S.role==='op'?'eventos_operacao?select=*&order=dia':'eventos?select=*&order=dia'),sbRest('GET','planejamento?select=*').catch(()=>[]),sbRest('GET','planejamento_padrao?select=*').catch(()=>[])]);
-  S.datas=ev.map(r=>{const d=dataDoBanco(r,pl.filter(x=>x.evento_id===r.id));if(!d.planoIn.some(x=>x.cat==='Lounges'))d.planoIn.push({cat:'Lounges',v:LOUNGE_TOTAL,desc:''});return d});
+  S.datas=ev.map(r=>{const d=dataDoBanco(r,pl.filter(x=>x.evento_id===r.id));if(!d.planoIn.some(x=>x.cat==='Lounges'))d.planoIn.push({cat:'Lounges',v:LOUNGE_ESPERADO,desc:''});return d});
   const g=pl.filter(x=>!x.evento_id);S.geral.plano=g.filter(x=>x.sentido==='saida').map(x=>({cat:x.categoria,v:Number(x.valor)||0,desc:x.descricao||''}));S.geral.planoIn=[];
   const sd=pd.filter(x=>x.sentido==='saida');
   if(sd.length)S.padrao=sd.map(x=>({cat:x.categoria,v:Number(x.valor)||0}));else if(S.role==='admin')agPadrao(true);
@@ -477,7 +477,9 @@ const det=n=>({full:FULL[n]||n,nasc:'',cpf:'',tel:'',email:'',pix:''});
 const nomes=[];
 const factor={};
 const PADRAO=[{cat:'Atração',v:25000},{cat:'Palco',v:20000},{cat:'Segurança',v:6000},{cat:'Equipe',v:9500},{cat:'Insumos',v:14000},{cat:'Outros',v:5000}];
-const PADRAO_IN=[{cat:'Ingressos',v:30000},{cat:'Bar',v:40000},{cat:'Lounges',v:22000},{cat:'Patrocínio',v:5000}];
+/* esperado padrão de receitas por data: bilheteria 36.000, bar (bebidas) 30.000 e lounges 11.000 */
+const LOUNGE_ESPERADO=11000;
+const PADRAO_IN=[{cat:'Ingressos',v:36000},{cat:'Bar',v:30000},{cat:'Lounges',v:LOUNGE_ESPERADO}];
 const clone=a=>a.map(x=>({...x}));
 const plano=semPalco=>clone(PADRAO).filter(p=>!(semPalco&&p.cat==='Palco'));
 const mk=(id,dia,ing,status='aberta',bar=0,tag='',sp=false)=>({id,dia,tag,status,ing,bar,plano:plano(sp),planoIn:clone(PADRAO_IN)});
@@ -544,11 +546,22 @@ S.lounges=[
 [['l2',1500,'2026-11-12'],['l3',3000,'2026-11-10'],['l4',4000,'2026-11-11'],['l6',2000,'2026-11-13'],['l7',3000,'2026-11-13'],['l8',4000,'2026-11-05'],['l9',2000,'2026-11-09'],['l11',1000,'2026-11-15']].forEach(([id,v,dia])=>{const g=S.lounges.find(x=>x.id===id);S.lancs.push(L('in',v,'Lounges',g.did,`${lgName(g)} · ${g.cliente}`,'',{dia,lounge:id}))});
 S.lancs.find(l=>l.cat==='Palco').dia='2026-11-10';S.lancs.find(l=>l.cat==='Palco').obs='Estrutura de palco 6x4 com treliça e montagem. Sinal de 50%.';S.lancs.find(l=>l.desc==='DJ Cesar (sinal)').dia='2026-11-12';
 /* App de verdade: começa do zero, só com o sistema. Os dados de exemplo ficam só no protótipo (link). */
+S.datas.forEach(d=>{if(d.tag==='Inauguração')d.tipo='inauguracao'});
 if(REAL){S.notifs=[];S.log=[];S.socios=[];S.datas=[];S.tarefas=[];S.lancs=[];S.pedidos=[];S.lounges=[];S.vips=[];S.bebidas=[];S.contagens={};S.cont=null;S.acessosOp=[];S.acessos=[];S.fotos={};S.geral.plano=[];S.geral.planoIn=[]}
 const adm=()=>S.role==='admin';
 const custosD=id=>id==='geral'?S.lancs.filter(l=>['geral','pre','fixo'].includes(l.alvo)&&l.tipo==='out'):S.lancs.filter(l=>l.alvo===id&&l.tipo==='out');
-const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in');
-const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+sum(extrasD(d.id))-sum(custosD(d.id));
+/* tipos de data: até 28 datas fixas (a inauguração é uma delas); todas dividem o custo fixo da casa. Extras ficam de fora */
+const FIXAS_MAX=28,TIPO_NOME={fixa:'Data fixa',inauguracao:'Inauguração',extra:'Data extra'};
+const tipoD=d=>d.tipo||'fixa';
+const ehFixa=d=>tipoD(d)!=='extra';
+const fixasN=()=>S.datas.filter(ehFixa).length;
+const temInaug=()=>S.datas.some(d=>tipoD(d)==='inauguracao');
+const poolFixo=()=>sum(custosD('geral'));
+const rateioD=d=>ehFixa(d)?Math.round(poolFixo()/FIXAS_MAX*100)/100:0;
+/* o dinheiro recebido de um lounge fica nos pagamentos do lounge (e no caixa); a receita do lounge na data é o valor inteiro da venda */
+const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in'&&!l.lounge);
+const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
+const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+lgReceita(d.id)+sum(extrasD(d.id))-sum(custosD(d.id));
 const invest=()=>sum(S.lancs.filter(l=>(l.alvo==='geral'||l.alvo==='pre')&&l.tipo==='out'));
 const fixos=()=>sum(S.lancs.filter(l=>l.alvo==='fixo'&&l.tipo==='out'));
 const fechadas=()=>S.datas.filter(d=>d.status==='fechada').sort((a,b)=>b.dia<a.dia?-1:1);
@@ -577,9 +590,11 @@ const planLines=d=>{const cs=custosD(d.id),cats=d.plano.map(p=>p.cat);cs.forEach
 const lateT=t=>t.status==='fazer'&&t.prazo&&t.prazo<HOJE;
 
 /* ---------- hub ---------- */
+/* quem já fez o primeiro acesso (já preencheu o cadastro obrigatório) começa com 80% de eficiência; depois vale o desempenho nas tarefas */
+const primAcesso=id=>{if(!REAL)return false;const x=S.socios.find(y=>y.id===id);return !!(x&&(x.cpf||'').trim()&&(x.pix||'').trim())};
 const eficiencia=id=>{const ts=S.tarefas.filter(t=>id==='admin'||t.resp===id);
   const ok=ts.filter(t=>t.status==='feito'||t.status==='conf').length,late=ts.filter(lateT).length;
-  return ok+late?Math.round(ok/(ok+late)*100):100};
+  return ok+late?Math.round(ok/(ok+late)*100):primAcesso(id)?80:100};
 const moodOf=e=>e>=85?'joy':e>=70?'happy':e>=50?'meh':e>=30?'worry':'sad';
 const MOOD={
   joy:{mw:22,my:121,md:12,eyeY:103,cheek:.45,bl:'M72 90q10-6 20-1',br:'M108 89q10-5 20 1'},
@@ -1094,11 +1109,13 @@ function dateRow(d){
   else right=`<span class="pill mut">Em breve</span>`;
   const [,m,day]=d.dia.split('-');
   return `<button class="row${d.status==='fechada'?' done':''}" data-act="open" data-v="${d.id}"><div class="dt"><b>${day}</b><span>${DOW[dObj(d.dia).getDay()]}</span></div>
-    <div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}</div></div>${right}</button>`;
+    <div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}${tipoD(d)==='extra'?' <span class="pill mut" style="margin-left:6px">Extra</span>':tipoD(d)==='inauguracao'?' <span class="pill ye" style="margin-left:6px">Inauguração</span>':''}</div></div>${right}</button>`;
 }
 function datas(){
   const byD=(x,y)=>x.dia<y.dia?-1:1,all=[...S.datas.filter(d=>d.status!=='fechada').sort(byD),...S.datas.filter(d=>d.status==='fechada').sort(byD)],show=S.dmore?all:all.slice(0,5),extra=all.length-5;
+  const nF=fixasN(),nE=S.datas.filter(d=>tipoD(d)==='extra').length;
   return `<div class="title">Agenda</div>
+  ${adm()?`<p class="note" style="margin:0 0 10px">Datas fixas <b class="num">${nF}/${FIXAS_MAX}</b> (com a inauguração: <b>${temInaug()?'ok':'falta'}</b>) · Extras <b class="num">${nE}</b>${nF>FIXAS_MAX?' · passou de 28!':''}</p>`:''}
   <div class="list">${show.map(dateRow).join('')}</div>
   ${extra>0?`<button class="more" data-act="dmore" aria-expanded="${!!S.dmore}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${S.dmore?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${S.dmore?'Ver menos':'Ver mais '+extra}</button>`:''}`;
 }
@@ -1123,7 +1140,7 @@ function detSheet(p){
 }
 const moreBtn=(act,open,n)=>`<button class="more" data-act="${act}" aria-expanded="${!!open}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${open?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${open?'Ver menos':'Ver mais '+n}</button>`;
 function planLinesIn(d){const ex=extrasD(d.id).filter(l=>l.cat!=='Aporte'),cats=(d.planoIn||[]).map(p=>p.cat);if(!cats.includes('Lounges'))cats.splice(Math.min(2,cats.length),0,'Lounges');ex.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
-  return cats.map(c=>({cat:c,plan:c==='Lounges'?LOUNGE_TOTAL:((d.planoIn||[]).find(p=>p.cat===c)||{v:0}).v,desc:c==='Lounges'?`Lounge Vitra ${brl(5000)} + 2 Sides de ${brl(4000)} + 3 lounges de ${brl(3000)} (fixo em todas as datas)`:((d.planoIn||[]).find(p=>p.cat===c)||{}).desc||'',real:c==='Ingressos'?d.ing:c==='Bar'?d.bar:sum(ex.filter(l=>l.cat===c))}))}
+  return cats.map(c=>({cat:c,plan:c==='Lounges'?LOUNGE_ESPERADO:((d.planoIn||[]).find(p=>p.cat===c)||{v:0}).v,desc:c==='Lounges'?'Receita de cada lounge = valor inteiro da venda':((d.planoIn||[]).find(p=>p.cat===c)||{}).desc||'',real:c==='Ingressos'?d.ing:c==='Bar'?d.bar:c==='Lounges'?lgReceita(d.id)+sum(ex.filter(l=>l.cat===c)):sum(ex.filter(l=>l.cat===c))}))}
 function entBlock(d,edit,add,limit){
   const ls=planLinesIn(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0),show=limit&&!S.emore?ls.slice(0,3):ls;
   return `<section class="sec"><div class="sechead"><div class="hh">${add?`<button class="plus" data-act="newplan" data-d="${d.id}" data-kind="in" aria-label="Adicionar categoria ao esperado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>`:''}<h2>Esperado × recebido</h2></div><span class="sub num">${brl(rt)} de ${brl(pt)}</span></div>
@@ -1136,7 +1153,7 @@ function planBlock(d,edit,add,limit,title){
   const tag='button';
   return `<section class="sec"><div class="sechead"><div class="hh">${add?`<button class="plus" data-act="newplan" data-d="${d.id}" data-kind="out" aria-label="${adm()?'Adicionar categoria ao planejado':'Pedir nova categoria no planejado'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>`:''}<h2>${title||'Planejado × pago'}</h2></div><span class="sub num">${brl(rt)} de ${brl(pt)}</span></div>
   <div class="list">${(limit&&!S.cmore?ls.slice(0,3):ls).map(x=>{const p=x.plan?Math.min(100,x.real/x.plan*100):(x.real?100:0),over=x.real>x.plan;
-    return `<${tag} class="row plan" data-act="catev" data-d="${d.id}" data-cat="${esc(x.cat)}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">${esc(x.cat)}${(()=>{const ps=custosD(d.id).filter(l=>l.cat===x.cat);if(!ps.length)return '';const falta=ps.some(l=>!l.comp);return ` <span class="clip" style="${falta?'color:var(--neg)':''}" title="${falta?'Falta comprovante':'Com comprovante'}" aria-label="${falta?'Falta comprovante':'Com comprovante'}">${ico(CLIP_D).replace('width="20" height="20"','width="14" height="14"')}</span>`})()}</span><span class="num s ${over?'neg-t':''}">${brl(x.real)} de ${brl(x.plan)}</span></div><div class="bar sm"><i style="width:${p}%;${over?'background:var(--neg)':''}"></i></div></${tag}>`}).join('')}</div>
+    return `<${tag} class="row plan" data-act="catev" data-d="${d.id}" data-cat="${esc(x.cat)}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">${esc(x.cat)}${d.id==='geral'?' <span style="color:var(--muted);font-weight:500">(fixo)</span>':''}${(()=>{const ps=custosD(d.id).filter(l=>l.cat===x.cat);if(!ps.length)return '';const falta=ps.some(l=>!l.comp);return ` <span class="clip" style="${falta?'color:var(--neg)':''}" title="${falta?'Falta comprovante':'Com comprovante'}" aria-label="${falta?'Falta comprovante':'Com comprovante'}">${ico(CLIP_D).replace('width="20" height="20"','width="14" height="14"')}</span>`})()}</span><span class="num s ${over?'neg-t':''}">${brl(x.real)} de ${brl(x.plan)}</span></div><div class="bar sm"><i style="width:${p}%;${over?'background:var(--neg)':''}"></i></div></${tag}>`}).join('')}</div>
   ${limit&&ls.length>3?moreBtn('cmore',S.cmore,ls.length-3):''}</section>`;
 }
 function detalhe(){
@@ -1146,6 +1163,7 @@ function detalhe(){
   return `<button class="back" data-act="back">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${fe?'Fechada':futuro?'Ainda não aconteceu':'Aguardando fechamento'}</div></div>${(()=>{const ls=planLines(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0);if(!pt||!rt)return '';const df=Math.round((pt-rt)/pt*100),ab=df>=0;return `<div style="text-align:right;flex:none"><div class="num ${ab?'pos-t':'neg-t'}" style="font:600 24px/1 var(--font-display)">${Math.abs(df)}%</div><div class="s" style="color:var(--muted);font-size:12px;margin-top:3px">${ab?'abaixo':'acima'} do projetado</div></div>`})()}</div>
   <section class="result" style="text-align:left;padding:0"><div class="sub">${fe?'Resultado da noite':'Resultado até agora'}</div><div class="big num ${r<0?'neg-t':fe?'pos-t':''}">${sgn(r)}</div></section>
+  ${(()=>{const t=tipoD(d),rt=rateioD(d);if(t!=='extra')return `<p class="note" style="margin:0">Fixo da casa (1/${FIXAS_MAX})${t==='inauguracao'?' · inauguração':''}: <b class="num">− ${brl(rt)}</b> · Depois do fixo: <b class="num ${r-rt<0?'neg-t':''}">${sgn(r-rt)}</b></p>`;return `<p class="note" style="margin:0">Data extra: o fixo da casa não entra.</p>`})()}
   ${tk.length?`<section class="sec"><h2>Tarefas desta data</h2><div class="list">${tk.map(t=>taskRow(t,adm())).join('')}</div></section>`:''}
   ${planBlock(d,adm()&&!fe,!fe,true)}
   ${entBlock(d,adm()&&!fe,adm()&&!fe,true)}
@@ -1153,7 +1171,7 @@ function detalhe(){
   <div class="btns">
     ${fe?(adm()?`<button class="ghost" data-act="reopen" data-v="${d.id}">Reabrir data</button>`:'')
        :`${adm()&&!futuro?`<button class="cta" data-act="wiz" data-v="${d.id}">Fechar noite</button>`:''}`}
-    ${adm()?`<button class="ghost" style="color:var(--neg)" data-act="evdel" data-v="${d.id}">Apagar evento</button>`:''}
+    ${adm()?`<button class="ghost" data-act="evtipo" data-v="${d.id}">Tipo da data: ${TIPO_NOME[tipoD(d)]}</button><button class="ghost" style="color:var(--neg)" data-act="evdel" data-v="${d.id}">Apagar evento</button>`:''}
   </div>`;
 }
 /* ---------- apagar evento (só o administrador) ---------- */
@@ -1168,6 +1186,11 @@ function evInfo(did){
   if(entr)trava.push(`${entr} ${entr>1?'pessoas já entraram':'pessoa já entrou'} pela Lista VIP`);
   if(pend)trava.push(`há ${pend} ${pend>1?'pedidos esperando':'pedido esperando'} você`);
   return {d,trava,lg:lg.length,vp:vp.length,beb:S.bebidas.filter(b=>b.did===did).length,tar:S.tarefas.filter(t=>t.alvo===did).length}}
+async function apagarDataSemTela(did){
+  if(REAL){await (S.fila||Promise.resolve());await sbRest('PATCH','pedidos?evento_id=eq.'+did,{evento_id:null});await sbRest('PATCH','tarefas?evento_id=eq.'+did,{evento_id:null});await sbRest('DELETE','eventos?id=eq.'+did)}
+  const fora=(k,cond)=>{S[k].filter(cond).forEach(x=>{if(SYN[k])SYN[k].delete(x.id)});S[k]=S[k].filter(x=>!cond(x))};
+  fora('lounges',x=>x.did===did);fora('vips',x=>x.did===did);fora('bebidas',x=>x.did===did);fora('pedidos',x=>x.tipo!=='tarefa'&&(x.alvo===did||x.did===did));
+  delete S.contagens[did];S.tarefas.forEach(t=>{if(t.alvo===did)t.alvo=null});S.datas=S.datas.filter(x=>x.id!==did)}
 async function apagarEvento(did){
   const inf=evInfo(did);if(!adm()||inf.trava.length||S.apagando)return;
   S.apagando=true;
@@ -1210,7 +1233,7 @@ const acessoEmail=()=>adm()?'admin@vitra.com':isOp()?opUser().email:(S.socios.fi
 function fotoHTML(id,nome,sz){const f=S.fotos[id];return f?`<img src="${f}" alt="" style="width:${sz}px;height:${sz}px;border-radius:50%;object-fit:cover;display:block">`:`<span style="font:600 ${Math.round(sz*.38)}px var(--font-display)">${esc((nome||'?')[0])}</span>`}
 function loginView(){return `<section class="hub" style="gap:14px;align-items:stretch;padding-top:36px;text-align:center"><span class="brand" style="font-size:64px;line-height:1.1">Vitra</span><div class="sub" style="margin-bottom:10px">Entre para continuar</div>
   <input class="txt" id="lemail" placeholder="${REAL?'E-mail':'E-mail ou usuário (Nome.vitra)'}" value="${REAL?'':esc((adm()?ADMIN_NOME:nomeSoc(S.me))+'.vitra')}" aria-label="Usuário" autocomplete="username" autocapitalize="none" autocorrect="off"><input class="txt" id="lpass" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password"><button class="cta" data-act="entrar">Entrar</button>${REAL?'<p class="note">Use o e-mail e a senha que você recebeu do administrador.</p>'+(JOGO_ATIVO?'<a class="note" href="index.html" style="display:block;margin-top:18px;color:var(--muted);text-decoration:underline">Não é da equipe? Voltar para o jogo</a>':''):'<p class="note">Protótipo: qualquer senha entra.</p>'}</section>`}
-function effPill(id){const ts=S.tarefas.filter(t=>t.resp===id);if(!ts.length)return '<span class="pill mut">—</span>';const e=eficiencia(id);return `<span class="pill ${e>=70?'pos':e>=50?'ye':'neg'} num">${e}%</span>`}
+function effPill(id){const ts=S.tarefas.filter(t=>t.resp===id);if(!ts.length)return primAcesso(id)?'<span class="pill pos num" title="Já fez o primeiro acesso">80%</span>':'<span class="pill mut" title="Ainda não fez o primeiro acesso">—</span>';const e=eficiencia(id);return `<span class="pill ${e>=70?'pos':e>=50?'ye':'neg'} num">${e}%</span>`}
 const sdPctNum=t=>parseFloat(String(t).replace(',','.'));
 const sdPctOk=(x,t)=>{const n=sdPctNum(t);if(!(n>=0&&n<=100))return false;return Math.round((S.socios.reduce((a,y)=>a+(y.id===x.id?0:y.pct),0)+n)*100)/100<=100.001}
 const sdPctMsg=(x,t)=>{const n=sdPctNum(t),outros=S.socios.reduce((a,y)=>a+(y.id===x.id?0:y.pct),0),nt=Math.round((outros+(n||0))*100)/100;
@@ -1225,7 +1248,7 @@ function sdetSheet(s){
   const ap=S.lancs.filter(l=>l.alvo==='aporte'&&l.socio===x.id);
   const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
   return `<div class="grab"></div><h3 class="sh">${esc(x.nome)}</h3>
-  ${a&&x.id!==S.me?(x.email||x.perfil?`<button class="cta" data-act="reacesso" data-v="${x.id}">Enviar usuário e senha por e-mail</button>`:'<p class="note">Sem e-mail cadastrado: não dá para enviar o acesso.</p>'):''}
+  ${a&&x.id!==S.me&&!(REAL&&x.perfil&&x.perfil===adminPerfilId())?(x.email||x.perfil?`<button class="cta" data-act="reacesso" data-v="${x.id}">Enviar usuário e senha por e-mail</button>`:'<p class="note">Sem e-mail cadastrado: não dá para enviar o acesso.</p>'):''}
   <div class="list" style="flex-shrink:0">${R.map(row).join('')}</div>
   ${a?`<p class="note" id="sdhint">${sdPctMsg(x,pctAtual)}</p><button class="cta" id="sdsave" data-act="sdpctsave" data-v="${x.id}" ${sdPctOk(x,pctAtual)&&pctAtual!==pctTxt?'':'hidden'}>Salvar participação</button>`:''}
   ${full?`<section class="sec"><div class="sechead"><h2>Aportes</h2><span class="sub num">${brl(col)} de ${brl(dev)}</span></div>
@@ -1359,7 +1382,7 @@ function alvoSelect(s,onlyDates,blank){
 }
 function sheetOk(){
   const s=S.sheet;
-  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','reacesso','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
+  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','evtipo','reacesso','gacessos','gaedit','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
   if(s.mode==='nbeb')return !!(s.nome||'').trim()&&parseInt(String(s.qtd).replace(/\D/g,''),10)>0;
   if(s.mode==='nvip')return vipFalta(s).length===0;
   if(s.mode==='cadforce')return cadFalta(s).length===0;
@@ -1367,7 +1390,7 @@ function sheetOk(){
   if(s.mode==='nlounge')return !!s.num&&lgFalta(s).length===0;
   if(s.mode==='nplan')return (parseVal(s.valor)>0)&&!!s.cat&&(!s.req||!!(s.motivo||'').trim());
   if(s.mode==='preq')return parseVal(s.valor)>0&&parseVal(s.valor)!==s.de&&!!(s.motivo||'').trim();
-  if(s.mode==='nevento')return !!s.dia;
+  if(s.mode==='nevento')return !!s.dia&&(s.tipo==='extra'||fixasN()<FIXAS_MAX||!!s.troca)&&(s.tipo!=='inauguracao'||!temInaug());
   if(s.mode==='acesso')return acOk(s)&&(s.tipo!=='op'||(s.baloes||[]).length>0);
   if(s.mode==='nsocio')return !!s.nome.trim()&&(parseFloat(String(s.pct).replace(',','.'))||0)>0;
   if(s.mode==='ntarefa')return !!s.titulo.trim()&&(s.resps||[]).length>0;
@@ -1550,11 +1573,19 @@ function sheetHTML(){
     <label class="money"><span>%</span><input id="ns-pct" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.pct)}" aria-label="Participação em porcentagem"></label>
     <p class="note">Hoje a soma das participações é ${String(tot).replace('.',',')}%.${np?` Com ${esc(s.nome||'o novo sócio')} vai para ${String(nt).replace('.',',')}%${nt!==100?', então vale rever as outras participações':''}.`:''}</p>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Adicionar sócio</button><button class="ghost" data-act="close">Cancelar</button>`}
-  if(s.mode==='nevento')return `<div class="grab"></div><h3 class="sh">Novo evento</h3>
+  if(s.mode==='evtipo'){const d=getD(s.did);
+    return `<div class="grab"></div><h3 class="sh">Tipo da data</h3><p class="note">${dayShort(d.dia)} hoje é ${TIPO_NOME[tipoD(d)].toLowerCase()}. Só as datas fixas, contando a inauguração, dividem o custo fixo da casa (${FIXAS_MAX} no total).</p>
+    <div class="list">${['fixa','inauguracao','extra'].map(k=>`<button class="row" data-act="evtiposet" data-v="${k}"><div class="grow"><div class="t">${TIPO_NOME[k]}</div><div class="s">${k==='extra'?'O custo fixo não entra':'Conta nas '+FIXAS_MAX+' e divide o custo fixo (1/'+FIXAS_MAX+')'}</div></div>${tipoD(d)===k?'<span class="pill pos">Atual</span>':''}</button>`).join('')}</div>
+    <button class="ghost" data-act="close">Fechar</button>`}
+  if(s.mode==='nevento'){const nF=fixasN(),cheio=s.tipo!=='extra'&&nF>=FIXAS_MAX,tr=S.datas.filter(d=>tipoD(d)==='fixa'&&d.status!=='fechada').sort((a,b)=>a.dia<b.dia?-1:1);
+    return `<div class="grab"></div><h3 class="sh">Novo evento</h3>
+    <div class="seg" style="--n:3"><button data-act="evtipo2" data-v="fixa" class="${s.tipo==='fixa'?'on':''}">Fixa</button><button data-act="evtipo2" data-v="inauguracao" class="${s.tipo==='inauguracao'?'on':''}">Inauguração</button><button data-act="evtipo2" data-v="extra" class="${s.tipo==='extra'?'on':''}">Extra</button></div>
+    <p class="note">${s.tipo==='fixa'?`Datas fixas: ${nF} de ${FIXAS_MAX}. Dividem o custo fixo da casa.`:s.tipo==='inauguracao'?(temInaug()?'Já existe uma inauguração.':'A inauguração é uma das 28 e também divide o custo fixo.'):'Data extra: o custo fixo não entra.'}</p>
+    ${cheio?`<div class="lbl">Já são ${FIXAS_MAX} datas fixas. Qual sai para essa entrar?</div><div class="list">${tr.map(d=>`<button class="row" data-act="evtroca" data-v="${d.id}" style="${s.troca===d.id?'outline:2px solid var(--pos)':''}"><div class="grow"><div class="t">${dayLong(d.dia)}${d.tag?' · '+esc(d.tag):''}</div></div>${s.troca===d.id?'<span class="pill pos">Sai</span>':''}</button>`).join('')}</div><p class="note">A data que sair é apagada se estiver vazia; se já tiver movimento, vira data extra.</p>`:''}
     <label class="lbl" for="edia">Data</label><input class="txt" type="date" id="edia" value="${esc(s.dia)}">
     <input class="txt" id="etag" placeholder="Nome do evento (opcional)" value="${esc(s.tag)}" aria-label="Nome do evento">
     <p class="note">Já nasce com o planejamento padrão (${brl(sv(S.padrao))}). Você pode ajustar depois, só para essa noite.</p>
-    <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Criar evento</button><button class="ghost" data-act="close">Cancelar</button>`;
+    <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Criar evento</button><button class="ghost" data-act="close">Cancelar</button>`}
   if(s.mode==='perfil'&&s.delConta)return `<div class="grab"></div><h3 class="sh">Excluir minha conta</h3>
     <p class="note">Seu acesso ao Vitra será apagado e você sai do app. Isso não pode ser desfeito. O histórico financeiro da casa (lançamentos e pedidos) continua, sem o seu contato. Para voltar, o administrador precisa criar um novo acesso.</p>
     <button class="cta" style="background:var(--neg);color:#2a0a10" data-act="delcontaok">Sim, excluir minha conta</button>
@@ -1565,10 +1596,29 @@ function sheetHTML(){
       <div style="display:flex;flex-direction:column;gap:6px;min-width:0"><b>${esc(nome)}</b><label class="cut" for="foto" style="align-self:flex-start">Trocar foto</label><input type="file" id="foto" class="vh" accept="image/*"></div></div>
     <div><div class="lbl">E-mail de acesso</div><div style="display:flex;align-items:center;gap:8px;margin-top:8px"><input class="txt" value="${esc(acessoEmail())}" disabled aria-label="E-mail de acesso" style="flex:1;min-width:0;opacity:.6;cursor:not-allowed"><span class="clip" title="Não pode ser alterado" aria-label="Bloqueado">${ico('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>').replace('width="20" height="20"','width="18" height="18"')}</span></div><p class="note" style="margin-top:6px">Esse e-mail não pode ser alterado.</p></div>
     ${s.pw?`<div class="lbl">Alterar senha</div><input class="txt" id="pw0" type="password" placeholder="Senha atual" value="${esc(s.pw0||'')}" aria-label="Senha atual" autocomplete="off"><input class="txt" id="pw1" type="password" placeholder="Nova senha (mínimo 6 caracteres)" value="${esc(s.pw1||'')}" aria-label="Nova senha" autocomplete="off"><input class="txt" id="pw2" type="password" placeholder="Repita a nova senha" value="${esc(s.pw2||'')}" aria-label="Repita a nova senha" autocomplete="off"><button class="cta" data-act="savepw">Salvar senha</button><button class="ghost" data-act="pwno">Cancelar</button>`:`<button class="ghost" data-act="pwopen">Alterar senha</button>`}
-    ${adm()?`<button class="cta" data-act="acesso">Enviar acesso</button><button class="ghost" data-act="acessos">Acessos da operação${S.acessosOp.length?' ('+S.acessosOp.length+')':''}</button>`:''}
+    ${adm()?`<button class="cta" data-act="gerenciar">Gerenciar acessos</button><button class="ghost" data-act="acesso">Enviar novo acesso</button>`:''}
     <button class="ghost" style="color:var(--neg)" data-act="sair">Sair da conta</button>
     ${REAL&&!adm()?'<button class="ghost" style="color:var(--neg)" data-act="delconta">Excluir minha conta</button>':''}
     <button class="ghost" data-act="close">Fechar</button>`}
+  if(s.mode==='gacessos'){const L=S.ga||[],grupo=(t,ps)=>ps.length?`<div class="lbl">${t}</div><div class="list">${ps.map(gaLinha).join('')}</div>`:'';
+    return `<div class="grab"></div><h3 class="sh">Gerenciar acessos</h3>
+    ${s.carregando?'<div class="card sub">Carregando...</div>':s.erro?`<div class="card sub">${esc(s.erro)}</div><button class="ghost" data-act="gerenciar">Tentar de novo</button>`:`<p class="note">Toque numa pessoa para mudar dados, balões, bloquear ou apagar o perfil.</p>${grupo('Administrador',L.filter(p=>p.papel==='admin'))}${grupo('Sócios',L.filter(p=>p.papel==='socio'))}${grupo('Operação',L.filter(p=>p.papel==='operacao'))}${L.length?'':'<div class="card sub">Ninguém com acesso ainda.</div>'}`}
+    <button class="cta" data-act="acesso">Enviar novo acesso</button><button class="ghost" data-act="perfil">Voltar</button>`}
+  if(s.mode==='gaedit'){const p=(S.ga||[]).find(z=>z.id===s.pid);
+    if(!p)return `<div class="grab"></div><h3 class="sh">Pessoa não encontrada</h3><button class="ghost" data-act="gerenciar">Voltar</button>`;
+    const f=s.f,so=gaSocio(p.id),inp=(k,ph,ty='text',m='')=>`<label class="lbl" for="ga-${k}">${ph}</label><input class="txt" id="ga-${k}" type="${ty}" ${m?`inputmode="${m}"`:''} value="${esc(f[k]||'')}" aria-label="${ph}" autocomplete="off">`;
+    const ua=p.ultimo_acesso?new Date(p.ultimo_acesso).toLocaleDateString('pt-BR'):'';
+    const risco=s.ask==='del'?`<p class="note">Apagar o perfil de ${esc(p.nome)}? A pessoa perde o acesso para sempre.${so?' O cadastro de sócio (participação e aportes) continua.':''} Não dá para desfazer.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="gadelok">Sim, apagar perfil</button><button class="ghost" data-act="gadelno">Não</button>`
+      :s.ask==='senha'?`<p class="note">A senha atual de ${esc(p.nome)} deixa de funcionar. Uma provisória é criada e o e-mail abre pronto para você enviar.</p><button class="cta" data-act="gasenhaok">Gerar e preparar e-mail</button><button class="ghost" data-act="gadelno">Voltar</button>`
+      :`<button class="ghost" data-act="gasenha">Gerar senha nova e enviar</button><button class="ghost" data-act="gablock">${p.ativo?'Bloquear acesso':'Liberar acesso'}</button><button class="ghost" style="color:var(--neg)" data-act="gadelask">Apagar perfil</button>`;
+    return `<div class="grab"></div><h3 class="sh">${esc(p.nome)}</h3>
+    <p class="note">${GA_PAPEL[p.papel]||''}${gaTag(p)?' · '+gaTag(p):''}${ua?' · último acesso '+ua:''}</p>
+    ${inp('nome','Nome (como aparece no app)')}${inp('email','E-mail de acesso','email')}
+    ${so?`${inp('full','Nome completo')}${inp('nasc','Data de nascimento','date')}${inp('cpf','CPF','text','numeric')}${inp('tel','Telefone','tel','tel')}${inp('pix','Chave Pix')}`:''}
+    <button class="cta" data-act="gasave">Salvar dados</button>
+    ${p.papel==='operacao'?`<div class="lbl">Balões liberados</div><div class="chips">${OP_ALL.map(k=>`<button class="chip ${p.baloes.includes(k)?'on':''}" data-act="gachip" data-v="${k}">${k}</button>`).join('')}</div>`:''}
+    ${risco}
+    <button class="ghost" data-act="gerenciar">Voltar à lista</button>`}
   if(s.mode==='acessos')return `<div class="grab"></div><h3 class="sh">Acessos da operação</h3>
     ${S.acessosOp.length?`<div class="list">${S.acessosOp.map(x=>`<button class="row" data-act="acopen" data-v="${x.id}"><div class="grow"><div class="t">${esc(x.nome)}</div><div class="s">${x.baloes.map(esc).join(' · ')}</div></div></button>`).join('')}</div>`:'<div class="card sub">Ninguém com acesso à operação ainda.</div>'}
     <button class="ghost" data-act="close">Fechar</button>`;
@@ -1637,6 +1687,50 @@ function openSheet(o={}){
   if(!adm())s.tipo='pedir';
   openSheetRaw(s);
 }
+const GA_PAPEL={admin:'Administrador',socio:'Sócio',operacao:'Operação'};
+const gaTag=p=>!p.ativo?'Bloqueado':p.pendente?'Ainda não entrou':'';
+const gaSocio=pid=>S.socios.find(x=>REAL?x.perfil===pid:'d'+x.id===pid);
+const gaLinha=p=>{const t=gaTag(p),tag=t?`<span class="pill ${p.ativo?'ye':'neg'}">${t}</span>`:p.papel==='admin'?'<span class="pill mut">Você</span>':'';
+  const inner=`<div class="grow"><div class="t">${esc(p.nome)}</div><div class="s">${esc(p.email||'sem e-mail')}${p.papel==='operacao'&&p.baloes.length?' · '+p.baloes.map(esc).join(', '):''}</div></div>${tag}`;
+  return p.papel==='admin'?`<div class="row">${inner}</div>`:`<button class="row" data-act="gaopen" data-v="${esc(p.id)}">${inner}</button>`};
+async function acFn(corpo){const r=await fetch(SB.url+'/functions/v1/criar-acesso',{method:'POST',headers:{apikey:SB.key,Authorization:'Bearer '+await sbTok(),'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+  const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.erro||'Não consegui. Tente de novo.');return j}
+async function gaCarregar(){
+  if(!REAL){S.ga=[{id:'dadmin',nome:ADMIN_NOME,papel:'admin',baloes:[],ativo:true,email:'',pendente:false},...S.socios.map(x=>({id:'d'+x.id,nome:x.nome,papel:'socio',baloes:[],ativo:true,email:x.email||'',pendente:false})),...S.acessosOp.map(x=>({id:x.id,nome:x.nome,papel:'operacao',baloes:x.baloes,ativo:true,email:x.email||'',pendente:false}))];return}
+  S.ga=(await acFn({acao:'listar'})).pessoas||[]}
+function gaAbrir(){openSheetRaw({mode:'gacessos',carregando:true});
+  gaCarregar().then(()=>{if(S.sheet&&S.sheet.mode==='gacessos'){S.sheet.carregando=false;$('#sheet').innerHTML=sheetHTML()}}).catch(e=>{if(S.sheet&&S.sheet.mode==='gacessos'){S.sheet.carregando=false;S.sheet.erro=e.message||'Sem conexão.';$('#sheet').innerHTML=sheetHTML()}})}
+function gaEditar(pid){const p=S.ga.find(z=>z.id===pid),so=gaSocio(pid);if(!p)return;
+  openSheetRaw({mode:'gaedit',pid,ask:'',f:{nome:p.nome,email:p.email||'',full:so?so.full||'':'',nasc:so?so.nasc||'':'',cpf:so?so.cpf||'':'',tel:so?so.tel||'':'',pix:so?so.pix||'':''}})}
+async function gaRodar(fn){if(S.enviando)return;S.enviando=true;try{await fn()}catch(e){toast(e.message||'Sem conexão. Tente de novo')}finally{S.enviando=false}}
+const gaSincroniza=()=>{if(!REAL)return;sbCarregarPerfis().catch(()=>{});sbCarregarSocios().catch(()=>{})};
+function gaSalvar(s){const p=S.ga.find(z=>z.id===s.pid),f=s.f,so=gaSocio(p.id),nome=(f.nome||'').trim(),email=(f.email||'').trim().toLowerCase();
+  if(!nome){toast('Escreva o nome');return}
+  if(email&&email!==(p.email||'')&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){toast('E-mail inválido');return}
+  return gaRodar(async()=>{const nul=v=>(v||'').trim()||null;
+    if(REAL){
+      if(email&&email!==(p.email||''))await acFn({acao:'editar_email',perfil_id:p.id,email});
+      if(nome!==p.nome)await sbRest('PATCH','perfis?id=eq.'+p.id,{nome});
+      if(so)await sbRest('PATCH','socios?id=eq.'+so.id,{nome,nome_completo:nul(f.full),nascimento:nul(f.nasc),cpf:nul(f.cpf),telefone:nul(f.tel),pix:nul(f.pix)})}
+    p.nome=nome;if(email)p.email=email;
+    if(so)Object.assign(so,{nome,full:(f.full||'').trim(),nasc:f.nasc||'',cpf:(f.cpf||'').trim(),tel:(f.tel||'').trim(),pix:(f.pix||'').trim(),email:p.email||so.email});
+    const op=S.acessosOp.find(z=>z.id===p.id);if(op){op.nome=nome;op.user=nome;op.email=p.email||''}
+    logEv(`Você mudou os dados de ${nome}`);toast('Dados salvos');gaSincroniza();render(true);openSheetRaw({mode:'gacessos'})})}
+function gaBloquear(s){const p=S.ga.find(z=>z.id===s.pid),novo=!p.ativo;
+  return gaRodar(async()=>{if(REAL)await acFn({acao:'ativar',perfil_id:p.id,ativo:novo});p.ativo=novo;
+    if(!REAL){const op=S.acessosOp.find(z=>z.id===p.id);if(op&&!novo)S.acessosOp=S.acessosOp.filter(z=>z.id!==p.id)}
+    logEv(`Você ${novo?'liberou':'bloqueou'} o acesso de ${p.nome}`);toast(novo?`Acesso de ${p.nome} liberado`:`Acesso de ${p.nome} bloqueado`);gaSincroniza();openSheetRaw({mode:'gacessos'})})}
+function gaApagar(s){const p=S.ga.find(z=>z.id===s.pid);
+  return gaRodar(async()=>{let j={};if(REAL)j=await acFn({acao:'apagar',perfil_id:p.id});
+    S.ga=S.ga.filter(z=>z.id!==p.id);S.acessosOp=S.acessosOp.filter(z=>z.id!==p.id);
+    logEv(`Você apagou o perfil de ${p.nome}`);toast(j.anulado?'Acesso removido. Os registros antigos foram mantidos.':'Perfil apagado');gaSincroniza();render(true);openSheetRaw({mode:'gacessos'})})}
+function gaChip(s,k){const p=S.ga.find(z=>z.id===s.pid),on=p.baloes.includes(k);
+  if(on&&p.baloes.length===1){toast('Deixe pelo menos um balão. Para tirar tudo, bloqueie ou apague.');return}
+  const novos=on?p.baloes.filter(x=>x!==k):[...p.baloes,k];
+  return gaRodar(async()=>{if(REAL)await sbRest('PATCH','perfis?id=eq.'+p.id,{baloes:novos});p.baloes=novos;const op=S.acessosOp.find(z=>z.id===p.id);if(op)op.baloes=novos;$('#sheet').innerHTML=sheetHTML();render(true)})}
+function gaSenha(s){const p=S.ga.find(z=>z.id===s.pid);
+  return gaRodar(async()=>{if(!REAL){openSheetRaw({mode:'acok',email:p.email,nome:p.nome,senha:'demonstracao'});return}
+    const j=await acFn({acao:'reenviar',perfil_id:p.id});logEv(`Você preparou um novo acesso para ${p.nome}`);openSheetRaw({mode:'acok',email:j.email,nome:p.nome,senha:j.senha})})}
 async function reenviarAcesso(sid){
   const x=S.socios.find(y=>y.id===sid);if(!x||S.enviando)return;
   if(!REAL){openSheetRaw({mode:'acok',email:x.email,nome:x.nome,senha:'demonstracao'});return}
@@ -1701,10 +1795,23 @@ function save(){
   if(s.mode==='nsocio'){const x={id:'s'+S.nextS++,nome:s.nome.trim(),pct:parseFloat(String(s.pct).replace(',','.')),full:(s.full||s.nome).trim(),nasc:s.nasc,cpf:s.cpf.trim(),tel:s.tel.trim(),email:s.email.trim(),pix:s.pix.trim()};S.socios.push(x);S.smore=true;closeSheet();toast(`${x.nome} entrou nos sócios`);render(true);return}
   if(s.mode==='nevento'&&REAL){
     if(S.enviando)return;S.enviando=true;
-    sbRest('POST','eventos',{dia:s.dia,nome:(s.tag||'').trim()||null}).then(r=>{const d=dataDoBanco(r[0],[]);d.plano=clone(S.padrao);d.planoIn=clone(PADRAO_IN);S.datas.push(d);S.datas.sort((x,y)=>x.dia<y.dia?-1:x.dia>y.dia?1:0);agPlano(d);closeSheet();toast(`Evento criado · ${dayShort(s.dia)}`);render(true)})
-      .catch(e=>toast(e.status===409||(e.det&&e.det.code==='23505')?'Já existe um evento nessa data':'Não consegui criar o evento. Tente de novo')).finally(()=>{S.enviando=false});
+    (async()=>{let velha=null;
+      try{
+        if(s.tipo!=='extra'&&fixasN()>=FIXAS_MAX){velha=getD(s.troca);if(!velha)throw new Error('sem troca');
+          await sbRest('PATCH','eventos?id=eq.'+velha.id,{tipo:'extra'});velha.tipo='extra'}
+        const r=await sbRest('POST','eventos',{dia:s.dia,nome:(s.tag||'').trim()||null,tipo:s.tipo||'fixa'});
+        const d=dataDoBanco(r[0],[]);d.tipo=s.tipo||'fixa';d.plano=clone(S.padrao);d.planoIn=clone(PADRAO_IN);S.datas.push(d);S.datas.sort((x,y)=>x.dia<y.dia?-1:x.dia>y.dia?1:0);agPlano(d);
+        let aviso='';
+        if(velha){if(!evInfo(velha.id).trava.length){try{await apagarDataSemTela(velha.id);aviso=' · a data que saiu foi apagada'}catch(_){aviso=' · a data que saiu virou extra'}}else aviso=' · a data que saiu virou extra'}
+        closeSheet();toast(`Evento criado · ${dayShort(s.dia)}${aviso}`);render(true)
+      }catch(e){
+        if(velha&&velha.tipo==='extra'&&!S.datas.some(x=>x.dia===s.dia&&x.id!==velha.id&&x.criada)){await sbRest('PATCH','eventos?id=eq.'+velha.id,{tipo:'fixa'}).then(()=>{velha.tipo='fixa'}).catch(()=>{})}
+        const det=JSON.stringify(e&&e.det||'')+String(e&&e.message||'');
+        toast(/limite_datas_fixas/.test(det)?`Já são ${FIXAS_MAX} datas fixas`:/inauguracao/.test(det)?'Já existe uma inauguração':e.status===409||(e.det&&e.det.code==='23505')?'Já existe um evento nessa data':'Não consegui criar o evento. Tente de novo')
+      }finally{S.enviando=false}})();
     return}
-  if(s.mode==='nevento'){const d={...mk('d'+(S.nextD++),s.dia,0,'aberta',0,(s.tag||'').trim()),plano:clone(S.padrao)};S.datas.push(d);closeSheet();toast(`Evento criado · ${dayShort(s.dia)}`);render(true);return}
+  if(s.mode==='nevento'){if(s.tipo!=='extra'&&fixasN()>=FIXAS_MAX){const v=getD(s.troca);if(v){if(evInfo(v.id).trava.length)v.tipo='extra';else S.datas=S.datas.filter(x=>x.id!==v.id)}}
+    const d={...mk('d'+(S.nextD++),s.dia,0,'aberta',0,(s.tag||'').trim()),plano:clone(S.padrao),tipo:s.tipo||'fixa'};S.datas.push(d);closeSheet();toast(`Evento criado · ${dayShort(s.dia)}`);render(true);return}
   if(s.mode==='ntarefa'&&REAL){
     if(S.enviando)return;S.enviando=true;const b=$('#save');if(b){b.disabled=true;b.textContent='Delegando...'}
     const quem=s.resps,titulo=s.titulo.trim(),junta=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l[l.length-1]:l.join('');
@@ -1835,7 +1942,15 @@ document.addEventListener('click',e=>{
   else if(a==='eqmore'){S.eqmore=!S.eqmore;render(true)}
   else if(a==='tmore'){S.tmore=!S.tmore;render(true)}
   else if(a==='effdemo'){const q=[null,95,78,60,40,15];S.effDemo=q[(q.indexOf(S.effDemo??null)+1)%q.length];render(true)}
-  else if(a==='fab'&&adm()&&S.view==='datas')openSheetRaw({mode:'nevento',dia:addDays(HOJE,7),tag:''});
+  else if(a==='fab'&&adm()&&S.view==='datas')openSheetRaw({mode:'nevento',dia:addDays(HOJE,7),tag:'',tipo:'fixa',troca:''});
+  else if(a==='evtipo2'&&adm()&&s&&s.mode==='nevento'){s.tipo=v;s.troca='';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='evtroca'&&adm()&&s&&s.mode==='nevento'){s.troca=v;$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='evtipo'&&adm())openSheetRaw({mode:'evtipo',did:v})
+  else if(a==='evtiposet'&&adm()&&s&&s.mode==='evtipo'){const d=getD(s.did);if(!d||tipoD(d)===v){closeSheet();return}
+    if(v!=='extra'&&tipoD(d)==='extra'&&fixasN()>=FIXAS_MAX){toast(`Já são ${FIXAS_MAX} datas fixas. Mude outra para extra antes.`);return}
+    if(v==='inauguracao'&&temInaug()){toast('Já existe uma inauguração');return}
+    const aplicar=()=>{d.tipo=v;closeSheet();toast(`${dayShort(d.dia)}: ${TIPO_NOME[v].toLowerCase()}`);render(true)};
+    if(!REAL)aplicar();else sbRest('PATCH','eventos?id=eq.'+d.id,{tipo:v}).then(aplicar).catch(e=>toast(/limite_datas_fixas/.test(JSON.stringify(e&&e.det||''))?`Já são ${FIXAS_MAX} datas fixas`:'Não consegui mudar o tipo. Tente de novo'))}
   else if(a==='fab'){if(adm()&&S.view==='tarefas')openSheetRaw({mode:'ntarefa',titulo:'',desc:'',resps:S.tf?[S.tf]:[],alvo:'',prazo:addDays(HOJE,3)});else openSheet()}
   else if(a==='sheet'&&t.dataset.aporte&&!adm())toast('Só o administrador registra aportes')
   else if(a==='sheet')openSheet({ctx:t.dataset.ctx,cat:t.dataset.cat,aporte:t.dataset.aporte,tipo:t.dataset.tipo});
@@ -1847,6 +1962,16 @@ document.addEventListener('click',e=>{
   else if(a==='sdpctsave'&&adm()&&s&&s.mode==='sdet'){const x=S.socios.find(y=>y.id===v),n=Math.round(sdPctNum(s.pct)*100)/100;if(!x||!sdPctOk(x,s.pct))return;
     const feito=()=>{x.pct=n;s.pct=undefined;toast(`Participação de ${x.nome}: ${String(n).replace('.',',')}%`);openSheetRaw(s);render(true)};
     if(!REAL)feito();else{t.disabled=true;sbRest('PATCH','socios?id=eq.'+x.id,{participacao:n}).then(feito).catch(()=>{t.disabled=false;toast('Não consegui salvar. Tente de novo.')})}}
+  else if(a==='gerenciar'&&adm())gaAbrir()
+  else if(a==='gaopen'&&adm())gaEditar(v)
+  else if(a==='gasave'&&adm()&&s&&s.mode==='gaedit')gaSalvar(s)
+  else if(a==='gablock'&&adm()&&s&&s.mode==='gaedit')gaBloquear(s)
+  else if(a==='gadelask'&&adm()&&s&&s.mode==='gaedit'){s.ask='del';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='gasenha'&&adm()&&s&&s.mode==='gaedit'){s.ask='senha';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='gadelno'&&s&&s.mode==='gaedit'){s.ask='';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='gadelok'&&adm()&&s&&s.mode==='gaedit'&&s.ask==='del')gaApagar(s)
+  else if(a==='gasenhaok'&&adm()&&s&&s.mode==='gaedit'&&s.ask==='senha')gaSenha(s)
+  else if(a==='gachip'&&adm()&&s&&s.mode==='gaedit')gaChip(s,v)
   else if(a==='reacesso'&&adm())openSheetRaw({mode:'reacesso',sid:v})
   else if(a==='reacessook'&&adm()&&s&&s.mode==='reacesso')reenviarAcesso(s.sid)
   else if(a==='aprovar'){const p=S.pedidos.find(x=>x.id===s.pid);p.status='aprovado';notify(p.socio,`Aprovado: "${p.desc}" · ${brl(p.valor)} · pagamento em breve`);closeSheet();toast('Aprovado. Fica como a pagar até você pagar');render(true)}
@@ -1997,6 +2122,7 @@ document.addEventListener('input',e=>{
   else if(id==='desc'){s.desc=e.target.value;refreshSave()}
   else if(id==='pix'){s.pix=e.target.value;refreshSave()}
   else if(id==='sd-pct'){s.pct=e.target.value;const x=S.socios.find(y=>y.id===s.sid),h=$('#sdhint'),b=$('#sdsave');if(h)h.textContent=sdPctMsg(x,s.pct);if(b)b.hidden=!(sdPctOk(x,s.pct)&&s.pct!==String(x.pct).replace('.',','))}
+  else if(id&&id.startsWith('ga-')&&s&&s.f){const k=id.slice(3);s.f[k]=k==='cpf'?cpfFmt(e.target.value):k==='tel'?telFmt(e.target.value):e.target.value;if(k==='cpf'||k==='tel')e.target.value=s.f[k]}
   else if(id&&id.startsWith('cd-')){const k=id.slice(3),v=k==='cpf'?cpfFmt(e.target.value):k==='tel'?telFmt(e.target.value):e.target.value;s[k]=v;if(k==='cpf'||k==='tel')e.target.value=v;const f=cadFalta(s),h=$('#cdhint');if(h)h.textContent=f.length?'Falta: '+f.join(', ')+'.':'Tudo certo.';const b=$('#save');if(b)b.disabled=!!f.length}
   else if(id&&id.startsWith('ns-')){s[id.slice(3)]=e.target.value;if(id==='ns-nome'||id==='ns-pct')refreshSave()}
   else if(id==='obs')s.obs=e.target.value;
