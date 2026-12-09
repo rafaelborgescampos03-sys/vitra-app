@@ -901,6 +901,60 @@ async function cliProcessar(txt){
   if(navigator.vibrate)navigator.vibrate(S.cliRes.ok?60:[80,60,80]);
   render(true);
 }
+/* ---------- banco de clientes (só o administrador) ---------- */
+const soDig=x=>String(x||'').replace(/\D/g,'');
+/* no app/site os dados vêm do servidor; no protótipo são montados a partir dos exemplos, com a mesma regra */
+function ctDemo(){
+  const L=[],achar=(k,cpf,tel)=>(cpf&&L.find(c=>c.cpf===cpf))||(tel&&L.find(c=>c.tel===tel&&(!c.cpf||!cpf)))||L.find(c=>c.chave===k&&(!cpf||!c.cpf)&&(!tel||!c.tel||c.tel===tel));
+  const add=(nome,cpf,tel,email,reg)=>{const k=semAcento(nome);if(k.length<2)return;let c=achar(k,cpf,tel);if(!c){c={id:'c'+L.length,nome:nome.trim(),chave:k,cpf:'',tel:'',email:'',regs:[]};L.push(c)}
+    c.cpf=cpf||c.cpf;c.tel=tel||c.tel;c.email=email||c.email;c.regs.push(reg)};
+  const dia=id=>(getD(id)||{}).dia||'';
+  S.lounges.forEach(g=>add(g.cliente,soDig(g.cpf),soDig(g.tel),g.email||'',{origem:'lounge',dia:dia(g.did),detalhe:String(g.num),valor:g.valor}));
+  S.vips.forEach(v=>add(v.nome,soDig(v.cpf),'','',{origem:'vip',dia:dia(v.did),detalhe:String(v.desc),entrou:!!v.entrou}));
+  return L.filter(c=>!(S.ctApagados||[]).includes(c.chave))}
+async function ctCarregar(){
+  S.ct=null;S.ctErro='';
+  if(!REAL){S.ct=ctDemo();return}
+  try{
+    const todos=[];
+    for(let i=0;;i+=500){const r=await sbRest('GET','contatos?select=*,contato_registros(origem,dia,detalhe,valor,entrou)&order=nome,id&limit=500&offset='+i);todos.push(...r);if(r.length<500)break}
+    S.ct=todos.map(r=>({id:r.id,nome:r.nome,chave:r.nome_chave,cpf:r.cpf||'',tel:r.telefone||'',email:r.email||'',regs:(r.contato_registros||[]).map(x=>({origem:x.origem,dia:x.dia,detalhe:x.detalhe,valor:Number(x.valor)||0,entrou:x.entrou}))}));
+  }catch(e){S.ctErro=e.status===404||/contato/i.test(e.message)?'O banco de clientes ainda não foi ativado no servidor.':'Não consegui carregar. Confira a internet e abra de novo.';S.ct=[]}
+  if(S.view==='contatos')render(true)}
+const ctResumo=c=>{const lg=c.regs.filter(r=>r.origem==='lounge').length,vp=c.regs.length-lg;return [c.tel&&telFmt(c.tel),lg&&`${lg} ${lg>1?'lounges':'lounge'}`,vp&&`${vp}× na lista VIP`].filter(Boolean).join(' · ')||'Sem registros ativos'};
+const ctBusca=c=>semAcento(c.nome)+' '+c.cpf+' '+c.tel+' '+c.email;
+const ctFiltrados=()=>{const q=semAcento(S.ctq),n=soDig(S.ctq);return (S.ct||[]).filter(c=>!q||ctBusca(c).includes(q)||(n.length>2&&/^[\d\s().\/-]+$/.test(S.ctq)&&(c.cpf+' '+c.tel).includes(n))).sort((x,y)=>x.nome.localeCompare(y.nome,'pt-BR'))};
+function ctLinhas(){
+  const l=ctFiltrados();
+  if(!l.length)return `<div class="card sub">${S.ctq?'Nenhum cliente encontrado.':'Nenhum cliente ainda. Eles entram sozinhos a cada venda de lounge e nome na Lista VIP.'}</div>`;
+  return `<div class="list">${l.slice(0,100).map(c=>`<button class="row" data-act="ctopen" data-v="${c.id}"><div class="grow"><div class="t wrap">${esc(c.nome)}</div><div class="s num">${esc(ctResumo(c))}</div></div></button>`).join('')}</div>${l.length>100?`<p class="note">Mostrando 100 de ${l.length}. Use a pesquisa para achar os outros.</p>`:''}`}
+function contatosView(){
+  if(!adm())return '';
+  const voltar=`<button class="back" data-act="tab" data-v="oper">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">Banco de clientes</div>`;
+  if(!S.ct)return voltar+'<div class="card sub">Carregando…</div>';
+  if(S.ctErro)return voltar+`<div class="card sub">${esc(S.ctErro)}</div>`;
+  return `${voltar}<div class="sub">${S.ct.length} ${S.ct.length===1?'cliente':'clientes'}</div>
+  ${S.ct.length?`<input class="txt" id="ctq" type="search" placeholder="Pesquisar nome, telefone ou CPF" aria-label="Pesquisar cliente" autocomplete="off" autocorrect="off" value="${esc(S.ctq||'')}"><button class="ghost" data-act="ctexp">Exportar clientes</button>`:''}
+  <div id="ctlista">${ctLinhas()}</div>`}
+function ctTexto(){
+  return `Clientes Vitra · ${S.ct.length}\nNome;Telefone;CPF/CNPJ;E-mail\n`+[...S.ct].sort((x,y)=>x.nome.localeCompare(y.nome,'pt-BR')).map(c=>[c.nome,c.tel?telFmt(c.tel):'',c.cpf?docFmt(c.cpf):'',c.email].map(v=>String(v).replace(/[;\n]+/g,' ')).join(';')).join('\n')}
+function ctExportar(){
+  const txt=ctTexto();
+  if(window.__vitraNative&&__vitraNative.shareText)return void __vitraNative.shareText(txt).catch(()=>{});
+  (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Clientes copiados')).catch(()=>openSheetRaw({mode:'ctexp'}))}
+
+/* sugestões ao digitar o nome (só o administrador, porque mostram dados pessoais) */
+const ctBase=()=>S.ct&&!S.ctErro?S.ct:ctDemo();
+function ctSugHTML(nome){
+  if(!adm())return '';
+  const q=semAcento(nome);if(q.length<2)return '';
+  const l=ctBase().filter(c=>semAcento(c.nome).includes(q)).sort((x,y)=>(semAcento(y.nome).startsWith(q)?1:0)-(semAcento(x.nome).startsWith(q)?1:0)||x.nome.localeCompare(y.nome,'pt-BR'));
+  if(!l.length||(l.length===1&&semAcento(l[0].nome)===q&&S.sheet&&S.sheet.ctUsado===l[0].id))return '';
+  return `<div class="list">${l.slice(0,4).map(c=>`<button class="row" data-act="ctusar" data-v="${c.id}" style="min-height:48px"><div class="grow"><div class="t wrap">${esc(c.nome)}</div><div class="s num">${esc([c.tel&&telFmt(c.tel),c.cpf&&docFmt(c.cpf),c.email].filter(Boolean).join(' · ')||ctResumo(c))}</div></div></button>`).join('')}</div>`}
+function ctSugAtualizar(){const el=$('#ctsug'),s=S.sheet;if(el&&s)el.innerHTML=ctSugHTML(s.mode==='nlounge'?s.cliente:s.nome)}
+/* busca o cadastro mais novo ao abrir o formulário */
+function ctPreparar(){if(adm())ctCarregar().then(ctSugAtualizar)}
+
 function opItemView(){
   return `<button class="back" data-act="tab" data-v="oper">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">${esc(S.ctx||'')}</div><div class="startc" style="min-height:260px;flex-direction:column;gap:14px"><span class="bigb" style="animation:none;--hot:#2AA9B4;color:#4FD8E3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${{Lista:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>',Equipe:'<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="10" r="2.4"/><path d="M16.5 14.6c2.3.1 3.7 1.4 4.2 3.8"/>',Estoque:'<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',Checklist:'<path d="M4 6l2 2 3-3M4 14l2 2 3-3M12 7h8M12 15h8"/>',Alertas:'<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>'}[S.ctx]||''}</svg></span><p class="soon">Em breve</p></div>`;
 }
@@ -917,7 +971,7 @@ function hubView(op){
     socios:'<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="10" r="2.4"/><path d="M16.5 14.6c2.3.1 3.7 1.4 4.2 3.8"/>',
     home:'<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
     'Lista VIP':'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
-    Lounges:'<path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v4H3zM6 19v1.5M18 19v1.5"/>',Equipe:'<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="10" r="2.4"/><path d="M16.5 14.6c2.3.1 3.7 1.4 4.2 3.8"/>',Bebidas:'<path d="M5 4h14l-7 8zM12 12v7M8 20h8"/>','Lotação':'<path d="M4 16a8 8 0 1 1 16 0M12 16l4-5M8 20h8"/>',Alertas:'<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',Clientes:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2"/>'};
+    Lounges:'<path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v4H3zM6 19v1.5M18 19v1.5"/>',Equipe:'<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="10" r="2.4"/><path d="M16.5 14.6c2.3.1 3.7 1.4 4.2 3.8"/>',Bebidas:'<path d="M5 4h14l-7 8zM12 12v7M8 20h8"/>','Lotação':'<path d="M4 16a8 8 0 1 1 16 0M12 16l4-5M8 20h8"/>',Alertas:'<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',Contatos:'<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="2.6"/><path d="M8.5 17c.6-2 2-3 3.5-3s2.9 1 3.5 3"/>',Clientes:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2"/>'};
   const avail=Math.max(380,((($('#screen')||{}).clientHeight)||(innerHeight-150))-205),rx=128,ry=Math.round(Math.min(205,Math.max(120,(avail-162)/1.81))),cy=Math.round(121+.81*ry),H=cy+ry+45;
   AVY=cy;
   let n=0;
@@ -926,7 +980,7 @@ function hubView(op){
   const b=(k,lbl,cls,pos,badge)=>{const j=n++;return `<button class="bub ${cls}" style="${pos};animation-duration:${(3.6+j*.45).toFixed(2)}s;animation-delay:-${(j*.9).toFixed(1)}s" data-act="${op?'opitem':'tab'}" data-v="${op?lbl:k}" aria-label="${lbl}${badge?', '+badge:''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>${lbl}${badge?`<span class="badge">${badge}</span>`:''}</button>`};
   return `<section class="hub${op?' oper':''}"><div class="hubtop"><div><div class="hi">Oi, ${esc(a?ADMIN_NOME:nomeSoc(S.me))}!</div><div class="sub">${isOp()?'Área de operação':line}</div></div>${isOp()?'':ring(eff)}</div>
     <div class="stage" style="height:${H}px"><div class="say" id="say" hidden role="status"></div>${avatar(who,eff)}
-      ${op?(()=>{const L=opBal(),AN={1:[180],2:[-36,36],3:[-36,36,180],4:[-36,36,108,-108],5:[-36,36,108,180,-108],6:[-30,30,90,150,-150,-90]}[L.length]||[];return L.map((k,i)=>B(k,k,AN[i],'')).join('')})():`${B('tarefas','Tarefas',-36,a?atras:mine.length)}${B('caixa','Caixa',36,pp)}${B('socios','Sócios',108,'')}${B('home','Painel',180,'')}${B('datas','Agenda',-108,a?pe:'')}`}
+      ${op?(()=>{const L=adm()?[...opBal(),'Contatos']:opBal(),AN={1:[180],2:[-36,36],3:[-36,36,180],4:[-36,36,108,-108],5:[-36,36,108,180,-108],6:[-30,30,90,150,-150,-90],7:[-26,26,77,129,180,-129,-77]}[L.length]||[];return L.map((k,i)=>B(k,k,AN[i],'')).join('')})():`${B('tarefas','Tarefas',-36,a?atras:mine.length)}${B('caixa','Caixa',36,pp)}${B('socios','Sócios',108,'')}${B('home','Painel',180,'')}${B('datas','Agenda',-108,a?pe:'')}`}
     </div>${isOp()?'':modeSwitch(op)}</section>`;
 }
 
@@ -1068,8 +1122,41 @@ function detalhe(){
   <div class="btns">
     ${fe?(adm()?`<button class="ghost" data-act="reopen" data-v="${d.id}">Reabrir data</button>`:'')
        :`${adm()&&!futuro?`<button class="cta" data-act="wiz" data-v="${d.id}">Fechar noite</button>`:''}`}
+    ${adm()?`<button class="ghost" style="color:var(--neg)" data-act="evdel" data-v="${d.id}">Apagar evento</button>`:''}
   </div>`;
 }
+/* ---------- apagar evento (só o administrador) ---------- */
+function evInfo(did){
+  const d=getD(did),lg=S.lounges.filter(g=>g.did===did),ids=lg.map(g=>g.id),vp=S.vips.filter(v=>v.did===did);
+  const lanc=S.lancs.filter(l=>l.alvo===did||ids.includes(l.lounge)).length,entr=vp.filter(v=>v.entrou).length;
+  const pend=S.pedidos.filter(x=>x.tipo!=='tarefa'&&(x.alvo===did||x.did===did)&&pedAberto(x)).length;
+  /* dinheiro, portaria e pedidos em aberto nunca somem junto sem você ver */
+  const trava=[];
+  if(d.status==='fechada')trava.push('a noite está fechada (reabra a data antes)');
+  if(lanc)trava.push(`há ${lanc} ${lanc>1?'lançamentos':'lançamento'} no caixa (apague antes, em cada lançamento)`);
+  if(entr)trava.push(`${entr} ${entr>1?'pessoas já entraram':'pessoa já entrou'} pela Lista VIP`);
+  if(pend)trava.push(`há ${pend} ${pend>1?'pedidos esperando':'pedido esperando'} você`);
+  return {d,trava,lg:lg.length,vp:vp.length,beb:S.bebidas.filter(b=>b.did===did).length,tar:S.tarefas.filter(t=>t.alvo===did).length}}
+async function apagarEvento(did){
+  const inf=evInfo(did);if(!adm()||inf.trava.length||S.apagando)return;
+  S.apagando=true;
+  try{
+    if(REAL){
+      await (S.fila||Promise.resolve());
+      await sbRest('PATCH','pedidos?evento_id=eq.'+did,{evento_id:null});
+      await sbRest('PATCH','tarefas?evento_id=eq.'+did,{evento_id:null});
+      await sbRest('DELETE','eventos?id=eq.'+did);
+    }
+    /* o servidor já apagou lounges, lista, bebidas e plano junto: tira daqui sem pedir para apagar de novo */
+    const fora=(k,cond)=>{S[k].filter(cond).forEach(x=>{if(SYN[k])SYN[k].delete(x.id)});S[k]=S[k].filter(x=>!cond(x))};
+    fora('lounges',x=>x.did===did);fora('vips',x=>x.did===did);fora('bebidas',x=>x.did===did);
+    fora('pedidos',x=>x.tipo!=='tarefa'&&(x.alvo===did||x.did===did));
+    delete S.contagens[did];S.tarefas.forEach(t=>{if(t.alvo===did)t.alvo=null});
+    S.datas=S.datas.filter(x=>x.id!==did);
+    closeSheet();S.ctx=null;S.tab='datas';toast(`Evento de ${dayShort(inf.d.dia)} apagado`);go('datas');
+  }catch(e){closeSheet();toast('Não consegui apagar o evento. Confira a internet e tente de novo.')}
+  finally{S.apagando=false}}
+
 function pre(){
   const ls=S.lancs.filter(l=>l.alvo==='geral'||l.alvo==='pre');
   return `<button class="back" data-act="back">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
@@ -1205,6 +1292,21 @@ function wizard(){
     ${st>0?'<button class="ghost" data-act="prev">Voltar</button>':''}</div></div>`;
 }
 
+/* ---------- ver comprovante ---------- */
+const ehImagem=n=>/\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(n||'');
+function verComp(lid,volta){
+  const l=S.lancs.find(q=>q.id===lid);if(!l||!l.comp)return;
+  const folha={mode:'vercomp',lid,volta};openSheetRaw(folha);
+  /* o link do servidor vale por 1 hora: pede um novo na hora de abrir */
+  if(REAL&&l._path)sbAssinar([l],'compUrl').then(()=>{if(S.sheet===folha)openSheetRaw(folha)}).catch(()=>{})}
+async function salvarComp(l){
+  try{
+    const r=await fetch(l.compUrl);if(!r.ok)throw new Error('download');
+    const blob=await r.blob(),dl=typeof claude!=='undefined'?await claude.use('downloads'):null;
+    if(dl){await dl.save({filename:l.comp,data:new Uint8Array(await blob.arrayBuffer())});return}
+    const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=l.comp;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},4000);
+  }catch(e){if(!e||e.code!=='declined')toast('Não consegui abrir o arquivo. Tente de novo.')}}
+
 /* ---------- folhas ---------- */
 function attach(s,label){
   return `<label class="attach ${s.comp?'on':''}" for="comp">${ico(CLIP_D)}<span id="compname">${s.comp?esc(s.comp):label}</span><input type="file" id="comp" class="vh" accept="image/*,application/pdf"></label>`;
@@ -1217,7 +1319,7 @@ function alvoSelect(s,onlyDates,blank){
 }
 function sheetOk(){
   const s=S.sheet;
-  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
+  if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
   if(s.mode==='nbeb')return !!(s.nome||'').trim()&&parseInt(String(s.qtd).replace(/\D/g,''),10)>0;
   if(s.mode==='nvip')return vipFalta(s).length===0;
   if(s.mode==='vipcola')return vipColaInfo(s).entram.length>0;
@@ -1305,8 +1407,8 @@ function sheetHTML(){
       if(!adm()&&d.status!=='fechada'&&!(ein&&s.cat==='Lounges'))return `<button class="ghost" data-act="preq">Pedir alteração do ${ein?'esperado':'planejado'}</button><button class="ghost" data-act="close">Fechar</button>`;
       return `${can?`<button class="ghost" data-act="planoedit">${ein?'Mudar esperado':'Mudar planejado'}</button>${integr?'':`<button class="ghost" style="color:var(--neg)" data-act="delcatask">Excluir categoria</button>`}`:''}<button class="ghost" data-act="close">Fechar</button>`})()}`}
   if(s.mode==='ldet'){const l=S.lancs.find(q=>q.id===s.lid),i=l.tipo==='in',a=adm();
-    const link=l.comp?(l.compUrl?`<a class="link" href="${l.compUrl}" target="_blank" rel="noopener">${esc(l.comp)}</a>`:`<button class="link" data-act="democomp">${esc(l.comp)}</button>`):a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>';
-    const R=[['Valor',`<span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(l.valor)}</span>`],['Categoria',esc(l.cat)],l.dia&&['Data',dd(l.dia)],['Evento',esc(l.alvo==='aporte'?'Aporte de '+nomeSoc(l.socio):i&&l.alvo==='geral'?'Entradas gerais':alvoTxt(l.alvo))],['Lançado por',esc(l.por?nomeSoc(l.por):'Administrador')],l.lounge&&['Destino',esc((()=>{const g=S.lounges.find(x=>x.id===l.lounge);return g?lgName(g)+' · '+g.cliente:'Lounge'})())],l.obs&&['Descrição',esc(l.obs)],!i&&['Comprovante',link]].filter(Boolean);
+    const link=l.comp?`<button class="link" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>';
+    const R=[['Valor',`<span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(l.valor)}</span>`],['Categoria',esc(l.cat)],l.dia&&['Data',dd(l.dia)],['Evento',esc(l.alvo==='aporte'?'Aporte de '+nomeSoc(l.socio):i&&l.alvo==='geral'?'Entradas gerais':alvoTxt(l.alvo))],['Lançado por',esc(l.por?nomeSoc(l.por):'Administrador')],l.lounge&&['Destino',esc((()=>{const g=S.lounges.find(x=>x.id===l.lounge);return g?lgName(g)+' · '+g.cliente:'Lounge'})())],l.obs&&['Descrição',esc(l.obs)],(!i||l.comp||a)&&['Comprovante',link]].filter(Boolean);
     return `<div class="grab"></div><h3 class="sh">${esc(l.desc||l.cat)}</h3>
     <div class="list">${R.map(([k,v])=>`<div class="row" style="min-height:46px;align-items:flex-start"><span class="s" style="padding-top:2px">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`).join('')}</div>
     ${a?(s.confirmDel?`<p class="note">Excluir "${esc(l.desc||l.cat)}" (${brl(l.valor)})? Sai do extrato e do ${i?'recebido':'pago'} da noite. Não dá para desfazer.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="delok">Sim, excluir</button><button class="ghost" data-act="delno">Não</button>`:`<button class="ghost" style="color:var(--neg)" data-act="delask">Excluir ${i?'receita':'despesa'}</button>`):''}
@@ -1337,6 +1439,7 @@ function sheetHTML(){
   if(s.mode==='nvip'){const d=getD(s.did);
     return `<div class="grab"></div><h3 class="sh">Lista VIP · ${dayShort(d.dia)}</h3>
     <input class="txt" id="vp-nome" placeholder="Nome" value="${esc(s.nome||'')}" aria-label="Nome" autocomplete="off">
+    <div id="ctsug">${ctSugHTML(s.nome)}</div>
     ${vipChips(s.desc)}
     <p class="note" id="vphint">${vipFalta(s).length?'Falta: '+vipFalta(s).join(', ')+'.':'Tudo certo para adicionar.'}</p>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Adicionar à lista</button><button class="ghost" data-act="close">Cancelar</button>`}
@@ -1346,6 +1449,24 @@ function sheetHTML(){
     ${vipChips(s.desc)}
     <p class="note" id="vplhint">${inf.txt}</p>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Adicionar todos</button><button class="ghost" data-act="close">Cancelar</button>`}
+  if(s.mode==='vercomp'){const l=S.lancs.find(q=>q.id===s.lid);
+    return `<div class="grab"></div><h3 class="sh">Comprovante · <span class="num">${brl(l.valor)}</span></h3><p class="note" style="overflow-wrap:anywhere">${esc(l.comp)}</p>
+    ${!l.compUrl?`<div class="card sub">${REAL?'Carregando o arquivo…':'Comprovante de demonstração. No app real o arquivo aparece aqui.'}</div>`:ehImagem(l.comp)?`<img src="${esc(l.compUrl)}" alt="Comprovante" style="width:100%;border-radius:14px;display:block">`:'<div class="card sub">Este arquivo não é uma foto. Toque no botão abaixo para abrir.</div>'}
+    ${l.compUrl?'<button class="cta" data-act="compsalvar">Abrir ou compartilhar</button>':''}
+    <button class="ghost" data-act="compvolta">Voltar</button>`}
+  if(s.mode==='evdel'){const i=evInfo(s.did);
+    if(i.trava.length)return `<div class="grab"></div><h3 class="sh">Não dá para apagar ainda</h3><p class="note">O evento de ${dayShort(i.d.dia)} não pode ser apagado porque ${i.trava.join('; ')}.</p><button class="ghost" data-act="close">Entendi</button>`;
+    const some=['o planejado da noite',i.lg&&`${i.lg} ${i.lg>1?'lounges vendidos':'lounge vendido'}`,i.vp&&`${i.vp} ${i.vp>1?'nomes':'nome'} da Lista VIP`,i.beb&&'a lista de bebidas'].filter(Boolean);
+    return `<div class="grab"></div><h3 class="sh">Apagar ${dayShort(i.d.dia)}${i.d.tag?' · '+esc(i.d.tag):''}?</h3><p class="note">Some junto: ${some.join(', ')}. Não dá para desfazer.</p>${i.tar?`<p class="note">${i.tar} ${i.tar>1?'tarefas continuam':'tarefa continua'}, só sem data.</p>`:''}
+    <button class="cta" style="background:var(--neg);color:#2a0a10" data-act="evdelok">Sim, apagar evento</button><button class="ghost" data-act="close">Cancelar</button>`}
+  if(s.mode==='ctexp'){return `<div class="grab"></div><h3 class="sh">Exportar clientes</h3><p class="note">Toque no texto, selecione tudo e copie.</p><textarea class="txt" rows="12" readonly aria-label="Clientes para copiar">${esc(ctTexto())}</textarea><button class="ghost" data-act="close">Fechar</button>`}
+  if(s.mode==='ctdet'){const c=(S.ct||[]).find(x=>x.id===s.cid);if(!c)return '<div class="grab"></div><button class="ghost" data-act="close">Fechar</button>';
+    const row=(k,v)=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
+    const dados=[c.tel&&row('Telefone',esc(telFmt(c.tel))),c.cpf&&row('CPF/CNPJ',esc(docFmt(c.cpf))),c.email&&row('E-mail',esc(c.email))].filter(Boolean).join('');
+    const regs=[...c.regs].sort((x,y)=>String(y.dia||'').localeCompare(String(x.dia||''))).map(r=>row(r.dia?isoBR(r.dia):'Sem data',r.origem==='lounge'?`${esc((LOUNGES[r.detalhe]||{}).nome||'Lounge')} · <span class="num">${brl(r.valor)}</span>`:`Lista VIP · ${vipDesc(Number(r.detalhe))}${r.entrou?' · entrou':''}`)).join('');
+    return `<div class="grab"></div><h3 class="sh">${esc(c.nome)}</h3>${dados?`<div class="list">${dados}</div>`:'<p class="note">Só o nome por enquanto.</p>'}
+    <section class="sec"><h2>Histórico</h2>${regs?`<div class="list">${regs}</div>`:'<div class="card sub">Sem registros ativos.</div>'}</section>
+    ${s.confirmDel?`<p class="note">Apagar o cadastro de ${esc(c.nome)}? Não dá para desfazer. Vendas e listas continuam como estão.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="ctdelok">Sim, apagar</button><button class="ghost" data-act="ctdelno">Não</button>`:'<button class="ghost" style="color:var(--neg)" data-act="ctdelask">Apagar cadastro</button><button class="ghost" data-act="close">Fechar</button>'}`}
   if(s.mode==='vipexp'){return `<div class="grab"></div><h3 class="sh">Exportar lista</h3><p class="note">Toque no texto, selecione tudo e copie.</p><textarea class="txt" rows="12" readonly aria-label="Lista para copiar">${esc(vipTextoLista(s.did))}</textarea><button class="ghost" data-act="close">Fechar</button>`}
   if(s.mode==='vipfree'){const d=getD(s.did),free=S.vips.filter(v=>v.did===s.did&&v.desc>=100),por={};
     free.forEach(v=>{(por[v.por]=por[v.por]||[]).push(v.nome)});
@@ -1356,7 +1477,7 @@ function sheetHTML(){
     const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
     return `<div class="grab"></div><h3 class="sh">${lgName(g)} · ${dayShort(d.dia)}</h3>
     <div class="list">${[['Cliente',esc(g.cliente)],...lgDados(g).slice(1),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`],['Pago',`<span class="num pos-t">${brl(p)}</span>`],['Falta pagar',`<span class="num ${f>0?'neg-t':''}">${brl(f)}</span>`]].map(row).join('')}</div>
-    <section class="sec"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>`<button class="row" data-act="ldet" data-v="${l.id}" style="min-height:46px"><div class="grow"><div class="t">${l.dia?dd(l.dia):''}</div></div><span class="num pos-t">+ ${brl(l.valor)}</span></button>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
+    <section class="sec"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>`<div class="row" style="min-height:58px;flex-wrap:wrap;gap:8px"><button data-act="ldet" data-v="${l.id}" aria-label="Detalhes do pagamento" style="flex:1;min-width:140px;display:flex;justify-content:space-between;gap:10px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></button>${l.comp?`<button class="cut" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
     ${a?(s.confirmDel?`<p class="note">Remover o ${lgName(g)} de ${esc(g.cliente)}? Os pagamentos já recebidos continuam no extrato, sem ligação com o lounge.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="lgdelok">Sim, remover</button><button class="ghost" data-act="lgdelno">Não</button>`:`${f>0?`<button class="cta" data-act="lgrec" data-v="${g.id}">Receber pagamento</button>`:''}<button class="ghost" style="color:var(--neg)" data-act="lgdelask">Remover lounge</button>`):''}
     ${s.confirmDel?'':'<button class="ghost" data-act="close">Fechar</button>'}`}
   if(s.mode==='nlounge'){const free=lgFree(s.did),d=getD(s.did);
@@ -1364,6 +1485,7 @@ function sheetHTML(){
     <div class="lbl">Qual lounge?</div><div class="chips">${free.map(n=>`<button class="chip ${s.num===n?'on':''}" data-act="lgnum" data-v="${n}">${LOUNGES[n].nome}</button>`).join('')}</div>
     <div class="lbl">Dados de quem comprou</div>
     <input class="txt" id="lg-cliente" placeholder="Nome completo" value="${esc(s.cliente||'')}" aria-label="Nome completo" autocomplete="off" autocapitalize="words">
+    <div id="ctsug">${ctSugHTML(s.cliente)}</div>
     <input class="txt" id="lg-cpf" inputmode="numeric" placeholder="CPF ou CNPJ" value="${esc(s.cpf||'')}" aria-label="CPF ou CNPJ" autocomplete="off">
     <input class="txt" id="lg-tel" type="tel" inputmode="tel" placeholder="Telefone com DDD" value="${esc(s.tel||'')}" aria-label="Telefone" autocomplete="off">
     <input class="txt" id="lg-email" type="email" inputmode="email" placeholder="E-mail (opcional)" value="${esc(s.email||'')}" aria-label="E-mail" autocomplete="off" autocapitalize="none">
@@ -1581,10 +1703,10 @@ function render(keepScroll){
   if(isOp()){const need=OPV[S.view];const okv=S.view==='opitem'?opBal().includes(S.ctx):need===true||(need&&opBal().includes(need));if(!okv){S.view='oper';S.tab='oper'}}
   const sc=$('#screen'),y=sc.scrollTop,wiz=S.view==='wiz';
   sc.classList.toggle('hubmode',S.view==='hub'||S.view==='oper');
-  const V={hub:()=>hubView(),tarefas:tarefasView,home,datas,socios,caixa:caixaView,date:detalhe,padrao,pre,login:loginView,start:startView,oper:()=>hubView(true),opitem:opItemView,lounges:loungesView,lgdate:lgDateView,vips:vipsView,vipdate:vipDateView,bebidas:bebidasView,bebdate:bebDateView,bebcount:bebCountView,lota:lotaView,lotadate:lotaDateView,clientes:clientesView};
+  const V={hub:()=>hubView(),tarefas:tarefasView,home,datas,socios,caixa:caixaView,date:detalhe,padrao,pre,login:loginView,start:startView,oper:()=>hubView(true),opitem:opItemView,lounges:loungesView,lgdate:lgDateView,vips:vipsView,vipdate:vipDateView,bebidas:bebidasView,bebdate:bebDateView,bebcount:bebCountView,lota:lotaView,lotadate:lotaDateView,clientes:clientesView,contatos:contatosView};
   sc.innerHTML=wiz?wizard():V[S.view]();
-  $('#fab').hidden=wiz||S.view==='hub'||S.view==='start'||S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='login'||S.view==='home'||S.view==='date'||(!adm()&&(S.view==='tarefas'||S.view==='datas'||S.view==='socios'));$('#homeb').hidden=S.view==='hub'||S.view==='oper'||S.view==='start'||S.view==='login'||wiz;
-  $('#app').classList.toggle('op',S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes');
+  $('#fab').hidden=wiz||S.view==='hub'||S.view==='start'||S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='contatos'||S.view==='login'||S.view==='home'||S.view==='date'||(!adm()&&(S.view==='tarefas'||S.view==='datas'||S.view==='socios'));$('#homeb').hidden=S.view==='hub'||S.view==='oper'||S.view==='start'||S.view==='login'||wiz;
+  $('#app').classList.toggle('op',S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='contatos');
   $('#fablb').textContent=adm()&&S.view==='tarefas'?'Nova tarefa':adm()&&S.view==='datas'?'Novo evento':adm()&&S.view==='socios'?'Novo sócio':'Lançar';
   if(REAL){$('#role').hidden=true;$('#bell').hidden=S.view==='login'}
   $('#role').textContent=adm()?'Visão: Administrador':isOp()?'Visão: Operação ('+nomeSoc(S.me)+')':'Visão: Sócio ('+nomeSoc(S.me)+')';
@@ -1675,7 +1797,7 @@ document.addEventListener('click',e=>{
   else if(a==='preq'&&!adm()){const d=getD(s.did),ein=s.kind==='in',ln=(ein?d.planoIn:d.plano).find(x=>x.cat===s.cat),cur=ln?ln.v:0;openSheetRaw({mode:'preq',did:s.did,cat:s.cat,kind:s.kind,de:cur,valor:String(cur),motivo:''})}
   else if(a==='pstat')openSheetRaw({mode:'pstat',k:v})
   else if(a==='pstatopen'){closeSheet();S.tab='datas';go('date',v)}
-  else if(a==='opitem'){S.tab='oper';if(v==='Bebidas'){S.bbmore=false;go('bebidas');return}if(v==='Lounges'){S.lgmore=false;go('lounges')}else if(v==='Lista VIP'){S.vpmore=false;go('vips')}else if(v==='Lotação'){S.ltmore=false;go('lota')}else if(v==='Clientes'){S.cliRes=null;go('clientes')}else go('opitem',v)}
+  else if(a==='opitem'){S.tab='oper';if(v==='Bebidas'){S.bbmore=false;go('bebidas');return}if(v==='Lounges'){S.lgmore=false;go('lounges')}else if(v==='Lista VIP'){S.vpmore=false;go('vips')}else if(v==='Lotação'){S.ltmore=false;go('lota')}else if(v==='Clientes'){S.cliRes=null;go('clientes')}else if(v==='Contatos'&&adm()){S.ctq='';ctCarregar();go('contatos')}else go('opitem',v)}
   else if(a==='cliscan')cliScan();
   else if(a==='cliok'){const i=$('#clicod');cliProcessar(i?i.value:'')}
   else if(a==='clinovo'){S.cliRes=null;render(true)}
@@ -1698,6 +1820,15 @@ document.addEventListener('click',e=>{
   else if(a==='bebrm'&&adm()){const b=S.bebidas.find(x=>x.id===s.bid);if(b&&!S.contagens[b.did]){S.bebidas=S.bebidas.filter(x=>x.id!==b.id);closeSheet();toast('Item removido');render(true)}}
   else if(a==='vipdate'){S.tab='vips';S.vipq='';go('vipdate',v)}
   else if(a==='vpd'&&s){s.desc=+v;openSheetRaw(s)}
+  else if(a==='ctusar'&&s&&adm()){const c=ctBase().find(x=>x.id===v);if(c){s.ctUsado=c.id;
+      if(s.mode==='nlounge'){s.cliente=c.nome;s.cpf=c.cpf?docFmt(c.cpf):'';s.tel=c.tel?telFmt(c.tel):'';s.email=c.email||''}else s.nome=c.nome;
+      openSheetRaw(s)}}
+  else if(a==='ctopen')openSheetRaw({mode:'ctdet',cid:v})
+  else if(a==='ctexp'&&adm())ctExportar()
+  else if(a==='ctdelask'){s.confirmDel=true;openSheetRaw(s)}
+  else if(a==='ctdelno'){s.confirmDel=false;openSheetRaw(s)}
+  else if(a==='ctdelok'&&adm()){const c=S.ct.find(x=>x.id===s.cid),tirar=()=>{S.ct=S.ct.filter(x=>x!==c);closeSheet();toast('Cadastro apagado');render(true)};
+    if(!REAL){(S.ctApagados=S.ctApagados||[]).push(c.chave);tirar()}else sbRest('DELETE','contatos?id=eq.'+c.id).then(tirar).catch(()=>toast('Não consegui apagar. Tente de novo.'))}
   else if(a==='vipfree')openSheetRaw({mode:'vipfree',did:t.dataset.d})
   else if(a==='vipexp')vipExportar(t.dataset.d)
   else if(a==='vipcola'){if(lotaStat(t.dataset.d).cheia)toast('Lotação máxima atingida. Lista VIP travada.');else openSheetRaw({mode:'vipcola',did:t.dataset.d,texto:'',desc:0})}
@@ -1706,13 +1837,13 @@ document.addEventListener('click',e=>{
   else if(a==='vipok'){const vp=S.vips.find(x=>x.id===s.vid);if(vp&&!vp.entrou){vp.entrou=hhmm();closeSheet();toast(`${vp.nome.split(' ')[0]} entrou · ${vp.entrou}`);render(true)}}
   else if(a==='viprm'){const vp=S.vips.find(x=>x.id===s.vid);if(vp&&!vp.entrou&&(adm()||vp.por===S.me)){S.vips=S.vips.filter(x=>x.id!==vp.id);closeSheet();toast('Removido da lista VIP');render(true)}}
   else if(a==='vipnew'&&lotaStat(t.dataset.d||S.ctx).cheia)toast('Lotação máxima atingida. Lista VIP travada.')
-  else if(a==='vipnew')openSheetRaw({mode:'nvip',did:t.dataset.d||S.ctx,nome:'',desc:0})
+  else if(a==='vipnew'){openSheetRaw({mode:'nvip',did:t.dataset.d||S.ctx,nome:'',desc:0});ctPreparar()}
   else if(a==='lgdate'){S.tab='lounges';go('lgdate',v)}
   else if(a==='pdmore'){S.pdmore=!S.pdmore;render(true)}
   else if(a==='rcmore'){S.rcmore=!S.rcmore;render(true)}
   else if(a==='lgmore'){S.lgmore=!S.lgmore;render(true)}
   else if(a==='lgdet')openSheetRaw({mode:'lgdet',lid:v})
-  else if(a==='lgnew'){const did=t.dataset.d||(S.ctx&&getD(S.ctx)?S.ctx:S.datas.find(d=>d.status!=='fechada').id),free=lgFree(did);if(!free.length){toast('Todos os lounges dessa data já foram vendidos');return}openSheetRaw({mode:'nlounge',did,num:free[0],cliente:'',cpf:'',tel:'',email:'',...lgPadrao(free[0]),req:!adm()})}
+  else if(a==='lgnew'){const did=t.dataset.d||(S.ctx&&getD(S.ctx)?S.ctx:S.datas.find(d=>d.status!=='fechada').id),free=lgFree(did);if(!free.length){toast('Todos os lounges dessa data já foram vendidos');return}openSheetRaw({mode:'nlounge',did,num:free[0],cliente:'',cpf:'',tel:'',email:'',...lgPadrao(free[0]),req:!adm()});ctPreparar()}
   else if(a==='lgnum'){if(s.num!==+v){s.num=+v;Object.assign(s,lgPadrao(s.num))}$('#sheet').innerHTML=sheetHTML()}
   else if(a==='lgrec'&&adm()){const g=S.lounges.find(x=>x.id===v),falta=Math.max(0,g.valor-lgPaid(g.id));openSheetRaw(baseSheet({tipo:'in',cat:'Lounges',alvo:g.did,lounge:g.id,desc:`${lgName(g)} · ${g.cliente}`,valor:falta?String(falta):''}))}
   else if(a==='lgdelask'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
@@ -1760,7 +1891,11 @@ document.addEventListener('click',e=>{
   else if(a==='delok'&&adm()){const l=S.lancs.find(q=>q.id===s.lid),from=s.from;S.lancs=S.lancs.filter(q=>q.id!==s.lid);toast(`${l.tipo==='in'?'Receita':'Despesa'} excluída`);if(from)openSheetRaw({mode:'cat',did:from.did,cat:from.cat,kind:from.kind});else closeSheet();render(true)}
   else if(a==='ldback')openSheetRaw({mode:'cat',did:s.from.did,cat:s.from.cat,kind:s.from.kind})
   else if(a==='planoedit'&&adm()){const d=getD(s.did),ein=s.kind==='in',p=(ein?d.planoIn:d.plano).find(x=>x.cat===s.cat);openSheetRaw({mode:'plano',did:d.id,cat:s.cat,kind:s.kind||'out',valor:p?String(p.v):'0',obs:p&&p.desc||''})}
-  else if(a==='democomp')toast('Comprovante de demonstração. No sistema real abre o arquivo.')
+  else if(a==='evdel'&&adm())openSheetRaw({mode:'evdel',did:v})
+  else if(a==='evdelok'&&s)apagarEvento(s.did)
+  else if(a==='vercomp')verComp(+v,s)
+  else if(a==='compsalvar'&&s)salvarComp(S.lancs.find(q=>q.id===s.lid))
+  else if(a==='compvolta'&&s){if(s.volta)openSheetRaw(s.volta);else closeSheet()}
   else if(a==='plano'&&adm()){const d=getD(t.dataset.d),p=d.plano.find(x=>x.cat===t.dataset.cat);openSheetRaw({mode:'plano',did:d.id,cat:t.dataset.cat,valor:p?String(p.v):'0'})}
   else if(a==='pfsave'&&s&&s.mode==='pwforce'){if((s.pf1||'').length<8){toast('A senha precisa de pelo menos 8 caracteres');return}if(s.pf1!==s.pf2){toast('As senhas não são iguais');return}
     t.disabled=true;sbSetSenha(s.pf1).then(()=>{closeSheet();toast('Senha criada')}).catch(e=>{t.disabled=false;toast(e.status===422?'Escolha uma senha diferente da provisória':'Não consegui salvar. Tente de novo')})}
@@ -1784,6 +1919,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const id=e.target.id,s=S.sheet;
   if(e.target.classList.contains('tpl')){S.padrao[+e.target.dataset.i].v=parseVal(e.target.value);agPadrao();$('#tpltotal').textContent=brl(sv(S.padrao));return}
+  if(id==='ctq'){S.ctq=e.target.value;$('#ctlista').innerHTML=ctLinhas();return}
   if(id==='vipq'){S.vipq=e.target.value;vipFiltrar();return}
   if(id==='tq'){S.tq=e.target.value;$('#eqlist').innerHTML=eqList();return}
   if(id&&id.startsWith('bc-')&&S.cont){const bid=id.slice(3),b=S.bebidas.find(x=>x.id===bid);let n=parseInt(String(e.target.value).replace(/\D/g,''),10);if(isNaN(n))n=0;n=Math.min(b.qtd,Math.max(0,n));S.cont.vals[bid]=n;const o=$('#sai-'+bid);if(o)o.textContent='saiu '+(b.qtd-n);return}
@@ -1796,11 +1932,11 @@ document.addEventListener('input',e=>{
   else if(id==='obs')s.obs=e.target.value;
   else if(id==='lg-consumo'){s.consumo=e.target.value;refreshSave();lgHint()}
   else if(id==='lg-entradas'){s.entradas=e.target.value.replace(/\D/g,'');e.target.value=s.entradas;refreshSave();lgHint()}
-  else if(id==='lg-cliente'){s.cliente=e.target.value;refreshSave();lgHint()}
+  else if(id==='lg-cliente'){s.cliente=e.target.value;refreshSave();lgHint();ctSugAtualizar()}
   else if(id==='lg-cpf'){s.cpf=docFmt(e.target.value);e.target.value=s.cpf;refreshSave();lgHint()}
   else if(id==='lg-tel'){s.tel=telFmt(e.target.value);e.target.value=s.tel;refreshSave();lgHint()}
   else if(id==='lg-email'){s.email=e.target.value;refreshSave();lgHint()}
-  else if(id==='vp-nome'){s.nome=e.target.value;refreshSave();vpHint()}
+  else if(id==='vp-nome'){s.nome=e.target.value;refreshSave();vpHint();ctSugAtualizar()}
   else if(id==='bb-nome'){s.nome=e.target.value;refreshSave()}
   else if(id==='bb-qtd'){s.qtd=e.target.value;refreshSave()}
   else if(id==='vp-lista'){s.texto=e.target.value;const h=$('#vplhint');if(h)h.textContent=vipColaInfo(s).txt;refreshSave()}
@@ -1832,7 +1968,7 @@ document.addEventListener('change',e=>{
   if(id==='soc'){s.socio=e.target.value;refreshSave()}
   else if(id==='alvo'){s.alvo=e.target.value;const lg=S.lounges.find(x=>x.id===s.lounge);if(lg&&lg.did!==s.alvo)s.lounge='';if(s.mode==='mov'&&s.tipo==='in'){$('#sheet').innerHTML=sheetHTML()}else refreshSave()}
   else if(id==='resp'){s.resp=e.target.value;refreshSave()}
-  else if(id&&id.startsWith('acomp-')){const f=e.target.files&&e.target.files[0];if(f){{const q=S.lancs.find(z=>z.id===+id.slice(6));q.comp=f.name;q.compUrl=URL.createObjectURL(f)}$('#sheet').innerHTML=sheetHTML();toast('Comprovante anexado')}}
+  else if(id&&id.startsWith('acomp-')){const f=e.target.files&&e.target.files[0];if(f){{const q=S.lancs.find(z=>z.id===+id.slice(6));q.comp=f.name;q.compUrl=URL.createObjectURL(f);q._path=null}sbAgendar();$('#sheet').innerHTML=sheetHTML();toast('Comprovante anexado')}}
   else if(id==='comp'){const f=e.target.files&&e.target.files[0];s.comp=f?f.name:null;s.compUrl=f?URL.createObjectURL(f):null;
     $('#compname').textContent=s.comp||'Anexar';e.target.closest('.attach').classList.toggle('on',!!s.comp)}
 });
