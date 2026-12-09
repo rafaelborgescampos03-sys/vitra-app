@@ -448,6 +448,9 @@ function sbEntrar(sess,perfil){
   else{S.role='socio';S.me='s3'}
   S.acessosOp=[];
   go('hub');
+  /* mantém tarefas e avisos em dia: a cada 30 s e ao voltar para o app, se não houver nada sendo digitado nem gravando */
+  const atualizarSozinho=()=>{if(!REAL||!S.sess||document.hidden||S.syncRodando||S.carregando||S.syT||S.sheet||(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))return;sbCarregarTarefas().catch(()=>{})};
+  if(!window._atSozinho){window._atSozinho=setInterval(atualizarSozinho,30000);document.addEventListener('visibilitychange',atualizarSozinho)}
   sbCarregarSocios().then(sbCarregarAgenda).then(sbCarregarOperacao).then(sbCarregarTarefas).then(cadVerificar).catch(()=>toast('Não consegui carregar os dados. Verifique a conexão.'));
   if(sess.user&&sess.user.user_metadata&&sess.user.user_metadata.must_change)setTimeout(()=>openSheetRaw({mode:'pwforce',pf1:'',pf2:''}),350)}
 const DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -1081,7 +1084,7 @@ function eqList(){
   else{const ids=[...new Set(S.tarefas.map(t=>t.resp))];
     rows=ids.map(id=>eqRows(id,S.tarefas.filter(t=>t.resp===id&&inWin(t)))).filter(r=>r.tot).sort((x,y)=>y.at-x.at||y.ab-x.ab)}
   const total=rows.length,show=q||S.eqmore?rows:rows.slice(0,3),extra=total-3;
-  const html=rows.length?`<div class="list">${show.map(r=>`<div class="tm"><button class="who" data-act="tf" data-v="${r.id}" aria-label="Ver tarefas de ${esc(nomeSoc(r.id))}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t" style="font-weight:500">${esc(nomeSoc(r.id))}</span><span class="num s" style="color:var(--muted)">${r.dn}/${r.tot}</span></div><div class="mbar" role="img" aria-label="${r.pct}% concluído"><i style="width:${r.pct}%"></i></div></button>${r.ab?`<button class="cut" data-act="cutucarp" data-v="${r.id}">Cutucar</button>`:''}</div>`).join('')}</div>`:'<div class="card sub">Ninguém encontrado.</div>';
+  const html=rows.length?`<div class="list">${show.map(r=>`<div class="tm"><button class="who" data-act="tf" data-v="${r.id}" aria-label="Ver tarefas de ${esc(nomeSoc(r.id))}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t" style="font-weight:500">${esc(nomeSoc(r.id))}</span><span class="num s" style="color:var(--muted)">${r.cf?`<span class="pill warn" style="margin-right:8px">${r.cf} ${r.cf>1?'aguardam':'aguarda'} sua aprovação</span>`:''}${r.dn}/${r.tot}</span></div><div class="mbar" role="img" aria-label="${r.pct}% concluído"><i style="width:${r.pct}%"></i></div></button>${r.ab?`<button class="cut" data-act="cutucarp" data-v="${r.id}">Cutucar</button>`:''}</div>`).join('')}</div>`:'<div class="card sub">Ninguém encontrado.</div>';
   const more=!q&&extra>0?`<button class="more" data-act="eqmore" aria-expanded="${!!S.eqmore}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${S.eqmore?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${S.eqmore?'Ver menos':'Ver mais '+extra}</button>`:'';
   return html+more;
 }
