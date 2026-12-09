@@ -1211,15 +1211,23 @@ function fotoHTML(id,nome,sz){const f=S.fotos[id];return f?`<img src="${f}" alt=
 function loginView(){return `<section class="hub" style="gap:14px;align-items:stretch;padding-top:36px;text-align:center"><span class="brand" style="font-size:64px;line-height:1.1">Vitra</span><div class="sub" style="margin-bottom:10px">Entre para continuar</div>
   <input class="txt" id="lemail" placeholder="${REAL?'E-mail':'E-mail ou usuário (Nome.vitra)'}" value="${REAL?'':esc((adm()?ADMIN_NOME:nomeSoc(S.me))+'.vitra')}" aria-label="Usuário" autocomplete="username" autocapitalize="none" autocorrect="off"><input class="txt" id="lpass" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password"><button class="cta" data-act="entrar">Entrar</button>${REAL?'<p class="note">Use o e-mail e a senha que você recebeu do administrador.</p>'+(JOGO_ATIVO?'<a class="note" href="index.html" style="display:block;margin-top:18px;color:var(--muted);text-decoration:underline">Não é da equipe? Voltar para o jogo</a>':''):'<p class="note">Protótipo: qualquer senha entra.</p>'}</section>`}
 function effPill(id){const ts=S.tarefas.filter(t=>t.resp===id);if(!ts.length)return '<span class="pill mut">—</span>';const e=eficiencia(id);return `<span class="pill ${e>=70?'pos':e>=50?'ye':'neg'} num">${e}%</span>`}
+const sdPctNum=t=>parseFloat(String(t).replace(',','.'));
+const sdPctOk=(x,t)=>{const n=sdPctNum(t);if(!(n>=0&&n<=100))return false;return Math.round((S.socios.reduce((a,y)=>a+(y.id===x.id?0:y.pct),0)+n)*100)/100<=100.001}
+const sdPctMsg=(x,t)=>{const n=sdPctNum(t),outros=S.socios.reduce((a,y)=>a+(y.id===x.id?0:y.pct),0),nt=Math.round((outros+(n||0))*100)/100;
+  if(!(n>=0&&n<=100))return 'Digite uma porcentagem entre 0 e 100.';
+  return nt>100.001?`Passa de 100%: os outros sócios já têm ${String(Math.round(outros*100)/100).replace('.',',')}%.`:`Soma dos sócios: ${String(nt).replace('.',',')}%. A eficiência é calculada sozinha pelas tarefas.`};
 function sdetSheet(s){
   const x=S.socios.find(y=>y.id===s.sid),a=adm(),full=a||x.id===S.me,inv=invest(),dev=inv*x.pct/100,col=aportado(x.id);
   const fd=n=>n?n.slice(8)+'/'+n.slice(5,7)+'/'+n.slice(0,4):'—',nv=v=>esc(v||'—');
-  const R=(full?[['Nome',nv(x.full)],['Nascimento',fd(x.nasc)],['CPF',nv(x.cpf)],['Telefone',nv(x.tel)],['E-mail',nv(x.email)],['Chave Pix',nv(x.pix)]]:[['Nome',esc(x.nome)]]).concat([['Participação',`<span class="num">${String(x.pct).replace('.',',')}%</span>`],['Eficiência',effPill(x.id)]]);
+  const pctTxt=String(x.pct).replace('.',','),pctAtual=s.pct!==undefined?s.pct:pctTxt;
+  const pctCampo=a?`<span style="display:inline-flex;align-items:center;gap:6px;background:var(--bg2,rgba(255,255,255,.06));border:1px solid var(--line);border-radius:10px;padding:6px 10px"><input id="sd-pct" inputmode="decimal" autocomplete="off" value="${esc(pctAtual)}" aria-label="Participação em porcentagem" style="background:none;border:0;outline:0;color:inherit;font:600 16px var(--font-body,inherit);width:64px;text-align:right;padding:0"><span class="num" style="color:var(--muted)">%</span></span>`:`<span class="num">${pctTxt}%</span>`;
+  const R=(full?[['Nome',nv(x.full)],['Nascimento',fd(x.nasc)],['CPF',nv(x.cpf)],['Telefone',nv(x.tel)],['E-mail',nv(x.email)],['Chave Pix',nv(x.pix)]]:[['Nome',esc(x.nome)]]).concat([['Participação',pctCampo],['Eficiência',effPill(x.id)]]);
   const ap=S.lancs.filter(l=>l.alvo==='aporte'&&l.socio===x.id);
   const row=([k,v])=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
   return `<div class="grab"></div><h3 class="sh">${esc(x.nome)}</h3>
   ${a&&x.id!==S.me?(x.email||x.perfil?`<button class="cta" data-act="reacesso" data-v="${x.id}">Enviar usuário e senha por e-mail</button>`:'<p class="note">Sem e-mail cadastrado: não dá para enviar o acesso.</p>'):''}
-  <div class="list">${R.map(row).join('')}</div>
+  <div class="list" style="flex-shrink:0">${R.map(row).join('')}</div>
+  ${a?`<p class="note" id="sdhint">${sdPctMsg(x,pctAtual)}</p><button class="cta" id="sdsave" data-act="sdpctsave" data-v="${x.id}" ${sdPctOk(x,pctAtual)&&pctAtual!==pctTxt?'':'hidden'}>Salvar participação</button>`:''}
   ${full?`<section class="sec"><div class="sechead"><h2>Aportes</h2><span class="sub num">${brl(col)} de ${brl(dev)}</span></div>
   ${ap.length?`<div class="list">${ap.map(l=>`<div class="row" style="min-height:50px"><div class="grow"><div class="t num">${brl(l.valor)}</div><div class="s">${l.dia?dd(l.dia):''}</div></div>${l.comp?clip(esc(l.comp)):a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum aporte registrado.</div>'}</section>`:''}
   <button class="ghost" data-act="close">Fechar</button>`;
@@ -1760,7 +1768,7 @@ function render(keepScroll){
   sc.classList.toggle('hubmode',S.view==='hub'||S.view==='oper');
   const V={hub:()=>hubView(),tarefas:tarefasView,home,datas,socios,caixa:caixaView,date:detalhe,padrao,pre,login:loginView,start:startView,oper:()=>hubView(true),opitem:opItemView,lounges:loungesView,lgdate:lgDateView,vips:vipsView,vipdate:vipDateView,bebidas:bebidasView,bebdate:bebDateView,bebcount:bebCountView,lota:lotaView,lotadate:lotaDateView,clientes:clientesView,contatos:contatosView};
   sc.innerHTML=wiz?wizard():V[S.view]();
-  $('#fab').hidden=wiz||S.view==='hub'||S.view==='start'||S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='contatos'||S.view==='login'||S.view==='home'||S.view==='date'||(!adm()&&(S.view==='tarefas'||S.view==='datas'||S.view==='socios'));$('#homeb').hidden=S.view==='hub'||S.view==='oper'||S.view==='start'||S.view==='login'||wiz;
+  $('#fab').hidden=wiz||S.view==='socios'||S.view==='hub'||S.view==='start'||S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='contatos'||S.view==='login'||S.view==='home'||S.view==='date'||(!adm()&&(S.view==='tarefas'||S.view==='datas'||S.view==='socios'));$('#homeb').hidden=S.view==='hub'||S.view==='oper'||S.view==='start'||S.view==='login'||wiz;
   $('#app').classList.toggle('op',S.view==='oper'||S.view==='opitem'||S.view==='lounges'||S.view==='lgdate'||S.view==='vips'||S.view==='vipdate'||S.view==='bebidas'||S.view==='bebdate'||S.view==='bebcount'||S.view==='lota'||S.view==='lotadate'||S.view==='clientes'||S.view==='contatos');
   $('#fablb').textContent=adm()&&S.view==='tarefas'?'Nova tarefa':adm()&&S.view==='datas'?'Novo evento':adm()&&S.view==='socios'?'Novo sócio':'Lançar';
   if(REAL){$('#role').hidden=true;$('#bell').hidden=S.view==='login'}
@@ -1828,7 +1836,6 @@ document.addEventListener('click',e=>{
   else if(a==='tmore'){S.tmore=!S.tmore;render(true)}
   else if(a==='effdemo'){const q=[null,95,78,60,40,15];S.effDemo=q[(q.indexOf(S.effDemo??null)+1)%q.length];render(true)}
   else if(a==='fab'&&adm()&&S.view==='datas')openSheetRaw({mode:'nevento',dia:addDays(HOJE,7),tag:''});
-  else if(a==='fab'&&adm()&&S.view==='socios')openSheetRaw({mode:'nsocio',nome:'',full:'',nasc:'',cpf:'',tel:'',email:'',pix:'',pct:''});
   else if(a==='fab'){if(adm()&&S.view==='tarefas')openSheetRaw({mode:'ntarefa',titulo:'',desc:'',resps:S.tf?[S.tf]:[],alvo:'',prazo:addDays(HOJE,3)});else openSheet()}
   else if(a==='sheet'&&t.dataset.aporte&&!adm())toast('Só o administrador registra aportes')
   else if(a==='sheet')openSheet({ctx:t.dataset.ctx,cat:t.dataset.cat,aporte:t.dataset.aporte,tipo:t.dataset.tipo});
@@ -1837,6 +1844,9 @@ document.addEventListener('click',e=>{
   else if(a==='tremover'&&REAL){sbRest('DELETE','tarefas?id=eq.'+s.tid).then(()=>{S.tarefas=S.tarefas.filter(x=>x.id!==s.tid);S.pedidos=S.pedidos.filter(p=>p.tarefaId!==s.tid);closeSheet();toast('Tarefa removida');render(true)}).catch(()=>toast('Não consegui remover. Tente de novo'))}
   else if(a==='tremover'){S.tarefas=S.tarefas.filter(x=>x.id!==s.tid);closeSheet();toast('Tarefa removida');render(true)}
   else if(a==='sdet')openSheetRaw({mode:'sdet',sid:v})
+  else if(a==='sdpctsave'&&adm()&&s&&s.mode==='sdet'){const x=S.socios.find(y=>y.id===v),n=Math.round(sdPctNum(s.pct)*100)/100;if(!x||!sdPctOk(x,s.pct))return;
+    const feito=()=>{x.pct=n;s.pct=undefined;toast(`Participação de ${x.nome}: ${String(n).replace('.',',')}%`);openSheetRaw(s);render(true)};
+    if(!REAL)feito();else{t.disabled=true;sbRest('PATCH','socios?id=eq.'+x.id,{participacao:n}).then(feito).catch(()=>{t.disabled=false;toast('Não consegui salvar. Tente de novo.')})}}
   else if(a==='reacesso'&&adm())openSheetRaw({mode:'reacesso',sid:v})
   else if(a==='reacessook'&&adm()&&s&&s.mode==='reacesso')reenviarAcesso(s.sid)
   else if(a==='aprovar'){const p=S.pedidos.find(x=>x.id===s.pid);p.status='aprovado';notify(p.socio,`Aprovado: "${p.desc}" · ${brl(p.valor)} · pagamento em breve`);closeSheet();toast('Aprovado. Fica como a pagar até você pagar');render(true)}
@@ -1986,6 +1996,7 @@ document.addEventListener('input',e=>{
   if(id==='val'){s.valor=e.target.value;refreshSave();if(s.mode==='nlounge')lgHint()}
   else if(id==='desc'){s.desc=e.target.value;refreshSave()}
   else if(id==='pix'){s.pix=e.target.value;refreshSave()}
+  else if(id==='sd-pct'){s.pct=e.target.value;const x=S.socios.find(y=>y.id===s.sid),h=$('#sdhint'),b=$('#sdsave');if(h)h.textContent=sdPctMsg(x,s.pct);if(b)b.hidden=!(sdPctOk(x,s.pct)&&s.pct!==String(x.pct).replace('.',','))}
   else if(id&&id.startsWith('cd-')){const k=id.slice(3),v=k==='cpf'?cpfFmt(e.target.value):k==='tel'?telFmt(e.target.value):e.target.value;s[k]=v;if(k==='cpf'||k==='tel')e.target.value=v;const f=cadFalta(s),h=$('#cdhint');if(h)h.textContent=f.length?'Falta: '+f.join(', ')+'.':'Tudo certo.';const b=$('#save');if(b)b.disabled=!!f.length}
   else if(id&&id.startsWith('ns-')){s[id.slice(3)]=e.target.value;if(id==='ns-nome'||id==='ns-pct')refreshSave()}
   else if(id==='obs')s.obs=e.target.value;
