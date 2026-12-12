@@ -586,7 +586,9 @@ function fixoSync(cat,desc){const g=S.geral.plano.find(x=>x.cat===cat);if(!g)ret
   ds.forEach(d=>{const p=d.plano.find(x=>x.cat===nome);if(p){p.v=v;p.desc=g.desc||p.desc}else d.plano.push({cat:nome,v,desc:g.desc||''});agPlano(d)})}
 function fixoRemover(cat){const nome=cat+FIXO_SUF;fixoDatas().forEach(d=>{if(d.plano.some(x=>x.cat===nome)){d.plano=d.plano.filter(x=>x.cat!==nome);agPlano(d)}})}
 const extrasD=id=>S.lancs.filter(l=>l.alvo===id&&l.tipo==='in'&&!l.lounge);
-const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
+/* só conta o que já foi pago (Pix confirmado no Caixa), não o valor da venda */
+const lgReceita=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+lgPaid(g.id),0);
+const lgVendido=did=>S.lounges.filter(g=>g.did===did).reduce((a,g)=>a+Math.max(0,+g.valor||0),0);
 /* resultado = receitas − custo fixo ESPERADO da data − custos não fixos já PAGOS */
 const resultado=(d,ing=d.ing,bar=d.bar)=>ing+bar+lgReceita(d.id)+sum(extrasD(d.id))-sum(custosD(d.id))-rateioD(d);
 const invest=()=>sum(S.lancs.filter(l=>(l.alvo==='geral'||l.alvo==='pre')&&l.tipo==='out'));
@@ -1175,7 +1177,7 @@ function detSheet(p){
 }
 const moreBtn=(act,open,n)=>`<button class="more" data-act="${act}" aria-expanded="${!!open}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${open?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${open?'Ver menos':'Ver mais '+n}</button>`;
 function planLinesIn(d){const ex=extrasD(d.id).filter(l=>l.cat!=='Aporte'),cats=(d.planoIn||[]).map(p=>p.cat);if(!cats.includes('Lounges'))cats.splice(Math.min(2,cats.length),0,'Lounges');ex.forEach(l=>{if(!cats.includes(l.cat))cats.push(l.cat)});
-  return cats.map(c=>({cat:c,plan:c==='Lounges'?LOUNGE_ESPERADO:((d.planoIn||[]).find(p=>p.cat===c)||{v:0}).v,desc:c==='Lounges'?'Receita de cada lounge = valor inteiro da venda':((d.planoIn||[]).find(p=>p.cat===c)||{}).desc||'',real:c==='Ingressos'?d.ing:c==='Bar'?d.bar:c==='Lounges'?lgReceita(d.id)+sum(ex.filter(l=>l.cat===c)):sum(ex.filter(l=>l.cat===c))}))}
+  return cats.map(c=>({cat:c,plan:c==='Lounges'?LOUNGE_ESPERADO:((d.planoIn||[]).find(p=>p.cat===c)||{v:0}).v,desc:c==='Lounges'?'Só conta o que já foi pago (Pix confirmado)':((d.planoIn||[]).find(p=>p.cat===c)||{}).desc||'',real:c==='Ingressos'?d.ing:c==='Bar'?d.bar:c==='Lounges'?lgReceita(d.id)+sum(ex.filter(l=>l.cat===c)):sum(ex.filter(l=>l.cat===c))}))}
 function entBlock(d,edit,add,limit){
   const ls=planLinesIn(d),pt=ls.reduce((a,x)=>a+x.plan,0),rt=ls.reduce((a,x)=>a+x.real,0),show=limit&&!S.emore?ls.slice(0,3):ls;
   return `<section class="sec"><div class="sechead"><div class="hh">${add?`<button class="plus" data-act="newplan" data-d="${d.id}" data-kind="in" aria-label="Adicionar categoria ao esperado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>`:''}<h2>Esperado × recebido</h2></div><span class="sub num">${brl(rt)} de ${brl(pt)}</span></div>
