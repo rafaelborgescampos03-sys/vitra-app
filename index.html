@@ -935,13 +935,17 @@ function loungesView(){
     return `<button class="row${d.status==='fechada'?' done':''}" data-act="lgdate" data-v="${d.id}"><div class="dt"><b>${day}</b><span>${DOW[dObj(d.dia).getDay()]}</span></div><div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}</div></div>${t.n?(t.f>0?`<span class="pill warn num">Falta ${brl(t.f)}</span>`:'<span class="pill pos">Pago</span>'):'<span class="pill mut">Livre</span>'}</button>`}).join('')}</div>
   ${extra>0?moreBtn('lgmore',S.lgmore,extra):''}`;
 }
+/* pedidos de venda ainda sem resposta: a Operação não tem a tela de pedidos, então vê aqui */
+function lgPendentes(did){const l=S.pedidos.filter(p=>p.tipo==='lounge'&&p.did===did&&p.status==='pendente');
+  return l.length?`<section class="sec"><h2>Aguardando aprovação</h2><div class="list">${l.map(p=>`<div class="row"><div class="grow"><div class="t wrap">${lgName(p)} · ${esc(p.cliente)}</div></div><span class="pill warn">Aguardando</span></div>`).join('')}</div></section>`:''}
 function lgDateView(){
   const d=getD(S.ctx),ls=S.lounges.filter(g=>g.did===d.id).sort((x,y)=>x.num-y.num),t=lgStat(d.id),free=lgFree(d.id).length;
   return `<button class="back" data-act="tab" data-v="lounges">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${ls.length} de ${LOUNGE_QTD} vendidos</div></div>${free&&!isOp()?plusBtn(`data-act="lgnew" data-d="${d.id}"`,adm()?'Vender lounge':'Pedir venda de lounge'):''}</div>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${ls.length} de ${LOUNGE_QTD} vendidos</div></div>${free?plusBtn(`data-act="lgnew" data-d="${d.id}"`,adm()?'Vender lounge':'Pedir venda de lounge'):''}</div>
   <div class="card" style="display:flex;justify-content:space-between;gap:8px"><div><div class="s" style="color:var(--muted);font-size:13px">Pago</div><b class="num pos-t">${brl(t.p)}</b></div><div style="text-align:right"><div class="s" style="color:var(--muted);font-size:13px">Falta pagar</div><b class="num ${t.f>0?'neg-t':''}">${brl(t.f)}</b></div></div>
   ${ls.length?`<div class="list">${ls.map(g=>{const p=lgPaid(g.id),f=Math.max(0,g.valor-p),pc=g.valor?Math.min(100,p/g.valor*100):0;
-    return `<button class="row plan" data-act="lgdet" data-v="${g.id}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">${lgName(g)} · ${esc(g.cliente)}</span>${f>0?`<span class="pill warn num">Falta ${brl(f)}</span>`:'<span class="pill pos">Pago</span>'}</div><div class="bar sm"><i style="width:${pc}%"></i></div><div class="s num">${brl(p)} de ${brl(g.valor)} · consumação ${brl(lgCons(g))} · ${lgEntr(g)} entradas</div></button>`}).join('')}</div>`:'<div class="card sub">Nenhum lounge vendido nesta data ainda.</div>'}`;
+    return `<button class="row plan" data-act="lgdet" data-v="${g.id}"><div style="display:flex;justify-content:space-between;gap:8px"><span class="t">${lgName(g)} · ${esc(g.cliente)}</span>${f>0?`<span class="pill warn num">Falta ${brl(f)}</span>`:'<span class="pill pos">Pago</span>'}</div><div class="bar sm"><i style="width:${pc}%"></i></div><div class="s num">${brl(p)} de ${brl(g.valor)} · consumação ${brl(lgCons(g))} · ${lgEntr(g)} entradas</div></button>`}).join('')}</div>`:'<div class="card sub">Nenhum lounge vendido nesta data ainda.</div>'}
+  ${lgPendentes(d.id)}`;
 }
 /* ---------- Clientes: leitor de QR (presença na portaria e voucher no caixa) ---------- */
 function clientesView(){
