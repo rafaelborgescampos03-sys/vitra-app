@@ -450,7 +450,7 @@ function sbEntrar(sess,perfil){
   S.acessosOp=[];
   go('hub');
   /* mantém tarefas e avisos em dia: a cada 30 s e ao voltar para o app, se não houver nada sendo digitado nem gravando */
-  const atualizarSozinho=()=>{if(!REAL||!S.sess||document.hidden||S.syncRodando||S.carregando||S.syT||S.sheet||(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))return;sbCarregarTarefas().catch(()=>{})};
+  const atualizarSozinho=()=>{if(!REAL||!S.sess||document.hidden||S.syncRodando||S.carregando||S.syT||S.sheet||(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))return;sbCarregarOperacao().then(sbCarregarTarefas).catch(()=>{})};
   if(!window._atSozinho){window._atSozinho=setInterval(atualizarSozinho,30000);document.addEventListener('visibilitychange',atualizarSozinho)}
   sbCarregarSocios().then(sbCarregarAgenda).then(sbCarregarOperacao).then(sbCarregarTarefas).then(cadVerificar).catch(()=>toast('Não consegui carregar os dados. Verifique a conexão.'));
   if(sess.user&&sess.user.user_metadata&&sess.user.user_metadata.must_change)setTimeout(()=>openSheetRaw({mode:'pwforce',pf1:'',pf2:''}),350)}
@@ -616,7 +616,8 @@ const opBal=()=>isOp()?OP_ALL.filter(k=>opUser().baloes.includes(k)):OP_ALL;
 const nomeSoc=id=>(REAL&&S.perfil&&id===S.me&&S.role!=='admin')?S.perfil.nome:String(id).startsWith('op_')?(S.acessosOp.find(a=>'op_'+a.id===id)||(S.perfis||[]).find(a=>'op_'+a.id===id)||{nome:'—'}).nome:(S.socios.find(s=>s.id===id)||{nome:'—'}).nome;
 const alvoTxt=a=>a==='geral'?'Despesas gerais':a==='pre'?'Antes da abertura':a==='fixo'?'Fixo mensal':a==='aporte'?'Aporte':getD(a)?dayShort(getD(a).dia):'Sem data';
 const pedAberto=p=>p.status==='pendente'||(p.tipo==='pagar'&&p.status==='aprovado');
-const pedPend=()=>S.pedidos.filter(p=>pedAberto(p)&&(adm()||p.socio===S.me));
+const pedPend=()=>S.pedidos.filter(p=>p.tipo!=='tarefa'&&pedAberto(p)&&(adm()||p.socio===S.me));
+const tarPend=()=>S.pedidos.filter(p=>p.tipo==='tarefa'&&pedAberto(p)&&(adm()||p.socio===S.me));
 const pedTar=()=>S.pedidos.filter(p=>(p.tipo==='plano'||p.tipo==='tarefa')&&p.status==='pendente'&&(adm()||p.socio===S.me));
 /* itens dentro de uma categoria: "Atração › DJ Rafael". A categoria soma os itens; ao tocar, mostra cada um. */
 const CAT_SEP=' › ';
@@ -684,6 +685,7 @@ function falas(){
   if(a){
     const pp=pedPend().length,pe=pendentes(),at=S.tarefas.filter(lateT).length;
     if(pp)f.push(`${plural(pp,'item espera','itens esperam')} sua aprovação`);
+    if(tarPend().length)f.push(`${plural(tarPend().length,'tarefa espera','tarefas esperam')} sua aprovação`);
     pe.forEach(d=>f.push(`${dayShort(d.dia)} espera o fechamento`));
     if(at)f.push(`${plural(at,'tarefa atrasada','tarefas atrasadas')} no time`);
     f.push(`Caixa em ${brl(caixa())}`);
@@ -753,7 +755,7 @@ function modeSwitch(op){
 function startView(){
   const a=adm(),who=a?'admin':S.me,eff=S.effDemo??eficiencia(who),pp=pedPend().length;
   const mine=S.tarefas.filter(t=>t.resp===S.me&&t.status==='fazer'),hoje=mine.filter(t=>t.prazo===HOJE).length;
-  const line=((n,v)=>a?(pp?`${pp} ${pp>1?'itens esperam':'item espera'} você`:n?`${n} ${n>1?'tarefas atrasadas':'tarefa atrasada'}`:'Tudo em dia'):(v?`${v} ${v>1?'tarefas atrasadas':'tarefa atrasada'}`:hoje?`${hoje} ${hoje>1?'tarefas':'tarefa'} para hoje`:'Nada urgente hoje'))(S.tarefas.filter(lateT).length,S.tarefas.filter(t=>t.resp===S.me&&lateT(t)).length);
+  const line=((n,v)=>a?(pp?`${pp} ${pp>1?'itens esperam':'item espera'} você`:tarPend().length?`${tarPend().length} ${tarPend().length>1?'tarefas':'tarefa'} para aprovar`:n?`${n} ${n>1?'tarefas atrasadas':'tarefa atrasada'}`:'Tudo em dia'):(v?`${v} ${v>1?'tarefas atrasadas':'tarefa atrasada'}`:hoje?`${hoje} ${hoje>1?'tarefas':'tarefa'} para hoje`:'Nada urgente hoje'))(S.tarefas.filter(lateT).length,S.tarefas.filter(t=>t.resp===S.me&&lateT(t)).length);
   const I=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   return `<section class="hub"><div class="hubtop"><div><div class="hi">Oi, ${esc(a?ADMIN_NOME:nomeSoc(S.me))}!</div><div class="sub">${line}</div></div>${ring(eff)}</div>
     <div class="startc"><button class="bigb" data-act="tab" data-v="hub" aria-label="Administração">${I('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>')}</button><button class="bigb" data-act="tab" data-v="oper" aria-label="Operação">${I('<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>')}</button></div></section>`;
@@ -1053,7 +1055,7 @@ function hubView(op){
   const eff=S.effDemo??eficiencia(who);
   const mine=S.tarefas.filter(t=>t.resp===S.me&&t.status==='fazer'),hoje=mine.filter(t=>t.prazo===HOJE).length;
   const atras=S.tarefas.filter(lateT).length;
-  const line=((n,v)=>a?(pp?`${pp} ${pp>1?'itens esperam':'item espera'} você`:n?`${n} ${n>1?'tarefas atrasadas':'tarefa atrasada'}`:'Tudo em dia'):(v?`${v} ${v>1?'tarefas atrasadas':'tarefa atrasada'}`:hoje?`${hoje} ${hoje>1?'tarefas':'tarefa'} para hoje`:'Nada urgente hoje'))(S.tarefas.filter(lateT).length,S.tarefas.filter(t=>t.resp===S.me&&lateT(t)).length);
+  const line=((n,v)=>a?(pp?`${pp} ${pp>1?'itens esperam':'item espera'} você`:tarPend().length?`${tarPend().length} ${tarPend().length>1?'tarefas':'tarefa'} para aprovar`:n?`${n} ${n>1?'tarefas atrasadas':'tarefa atrasada'}`:'Tudo em dia'):(v?`${v} ${v>1?'tarefas atrasadas':'tarefa atrasada'}`:hoje?`${hoje} ${hoje>1?'tarefas':'tarefa'} para hoje`:'Nada urgente hoje'))(S.tarefas.filter(lateT).length,S.tarefas.filter(t=>t.resp===S.me&&lateT(t)).length);
   const I={
     tarefas:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
     caixa:'<path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/>',
@@ -1070,7 +1072,7 @@ function hubView(op){
   const b=(k,lbl,cls,pos,badge)=>{const j=n++;return `<button class="bub ${cls}" style="${pos};animation-duration:${(3.6+j*.45).toFixed(2)}s;animation-delay:-${(j*.9).toFixed(1)}s" data-act="${op?'opitem':'tab'}" data-v="${op?lbl:k}" aria-label="${lbl}${badge?', '+badge:''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>${lbl}${badge?`<span class="badge">${badge}</span>`:''}</button>`};
   return `<section class="hub${op?' oper':''}"><div class="hubtop"><div><div class="hi">Oi, ${esc(a?ADMIN_NOME:nomeSoc(S.me))}!</div><div class="sub">${isOp()?'Área de operação':line}</div></div>${isOp()?'':ring(eff)}</div>
     <div class="stage" style="height:${H}px"><div class="say" id="say" hidden role="status"></div>${avatar(who,eff)}
-      ${op?(()=>{const L=adm()?[...opBal(),'Contatos']:opBal(),AN={1:[180],2:[-36,36],3:[-36,36,180],4:[-36,36,108,-108],5:[-36,36,108,180,-108],6:[-30,30,90,150,-150,-90],7:[-26,26,77,129,180,-129,-77]}[L.length]||[];return L.map((k,i)=>B(k,k,AN[i],'')).join('')})():`${B('tarefas','Tarefas',-36,a?atras:mine.length)}${B('caixa','Caixa',36,pp)}${B('socios','Sócios',108,'')}${B('home','Painel',180,'')}${B('datas','Agenda',-108,a?pe:'')}`}
+      ${op?(()=>{const L=adm()?[...opBal(),'Contatos']:opBal(),AN={1:[180],2:[-36,36],3:[-36,36,180],4:[-36,36,108,-108],5:[-36,36,108,180,-108],6:[-30,30,90,150,-150,-90],7:[-26,26,77,129,180,-129,-77]}[L.length]||[];return L.map((k,i)=>B(k,k,AN[i],'')).join('')})():`${B('tarefas','Tarefas',-36,a?atras+tarPend().length:mine.length)}${B('caixa','Caixa',36,pp)}${B('socios','Sócios',108,'')}${B('home','Painel',180,'')}${B('datas','Agenda',-108,a?pe:'')}`}
     </div>${isOp()?'':modeSwitch(op)}</section>`;
 }
 
@@ -1111,11 +1113,10 @@ function tarefasView(){
   const byP=(x,y)=>(x.prazo||'9')<(y.prazo||'9')?-1:1;
   const ab=mine.filter(t=>t.status==='fazer').sort(byP),late=ab.filter(lateT),rest=ab.filter(t=>!lateT(t));
   const conf=mine.filter(t=>t.status==='conf'),feitas=mine.filter(t=>t.status==='feito').slice(-5);
-  const pp=pedPend();
   const who=[...new Set(S.tarefas.map(t=>t.resp))];
   const blk=(t,arr)=>arr.length?`<section class="sec"><h2>${t}</h2><div class="list">${arr.map(x=>taskRow(x,a&&!S.tf)).join('')}</div></section>`:'';
   if(a&&!S.tf)return `<div class="title">Tarefas</div>
-  ${pp.length?`<button class="card alert" style="text-align:left" data-act="pedidos"><div><b>${pp.length} ${pp.length>1?'itens esperam':'item espera'} sua aprovação</b></div><span class="link">Ver ›</span></button>`:''}
+  ${tarPend().length?`<section class="sec"><h2>Aguardando sua aprovação (${tarPend().length})</h2><div class="list">${tarPend().map(pedRow).join('')}</div></section>`:''}
   ${equipe()}`;
   {const all=[...late,...rest,...conf,...mine.filter(t=>t.status==='feito').reverse()],show=S.tmore?all:all.slice(0,3),extra=all.length-3;
     const sub=[`${ab.length} em aberto`,late.length&&`<b class="neg-t">${plural(late.length,'atrasada','atrasadas')}</b>`,conf.length&&`${conf.length} em análise`].filter(Boolean).join(' · ');
@@ -1172,7 +1173,7 @@ const pedTitulo=p=>p.tipo==='lounge'?`Venda de lounge: ${lgName(p)} · ${p.clien
 const pedSitu=p=>p.status==='pendente'?['warn','Aguardando']:p.status==='recusado'?['neg',p.tipo==='tarefa'?'Devolvida':'Recusado']:p.status==='pago'?['pos','Pago']:p.tipo==='pagar'?['pos','Aprovado · a pagar']:['pos',p.tipo==='tarefa'?'Aprovada':'Aprovado'];
 function pedRow(p){
   const [c,t]=pedSitu(p),valor=p.tipo==='plano'?brl(p.para):p.valor?((p.tipo==='lanc'&&p.mov==='out'?'− ':p.tipo==='lanc'?'+ ':'')+brl(p.valor)):'';
-  return `<button class="row" data-act="rev" data-v="${p.id}"><div class="grow"><div class="t wrap">${esc(pedTitulo(p))}</div><div style="margin-top:5px"><span class="pill ${c}">${t}</span></div></div>${valor?`<span class="num">${valor}</span>`:''}</button>`;
+  return `<button class="row" data-act="rev" data-v="${p.id}"><div class="grow"><div class="t wrap">${esc(pedTitulo(p))}</div>${adm()?`<div class="s">${esc(nomeSoc(p.socio))}</div>`:''}<div style="margin-top:5px"><span class="pill ${c}">${t}</span></div></div>${valor?`<span class="num">${valor}</span>`:''}</button>`;
 }
 function detSheet(p){
   const [c,t]=pedSitu(p),tk=p.tipo==='tarefa'?getT(p.tarefaId):null;
@@ -1340,7 +1341,7 @@ function extrato(){
 /* ordem da fila: primeiro o que mexe com dinheiro, depois planejado, por último tarefas */
 const pedPrio=p=>p.tipo==='tarefa'?2:p.tipo==='plano'?1:0;
 function aprovacoes(){
-  const mine=S.pedidos.filter(p=>adm()||p.socio===S.me);
+  const mine=S.pedidos.filter(p=>p.tipo!=='tarefa'&&(adm()||p.socio===S.me));
   const pend=mine.filter(pedAberto),hist=mine.filter(p=>!pedAberto(p)).sort((x,y)=>y.id-x.id);
   const all=[...pend.sort((x,y)=>pedPrio(x)-pedPrio(y)||y.id-x.id),...hist],show=S.pmore?all:all.slice(0,3),extra=all.length-3,pv=sum(pend.filter(p=>p.valor));
   const head=pend.length?`<b>${pend.length}</b> ${adm()?(pend.length>1?'esperam você':'espera você'):(pend.length>1?'aguardam aprovação':'aguarda aprovação')}${pv?` · <span class="num">${brl(pv)}</span>`:''}`:(adm()?'Nada esperando. Tudo aprovado.':'Você não tem nada em aberto.');
@@ -1448,15 +1449,25 @@ function sheetOk(){
   if(s.tipo==='in'&&s.cat==='Aporte')return !!s.socio;
   return !!s.alvo;
 }
+/* comprovante do pedido: aparece na tela antes de aprovar */
+const compPed=p=>`${clip(esc(p.anexo))}${p.anexoUrl?`${ehImagem(p.anexo)?`<img src="${esc(p.anexoUrl)}" alt="Comprovante" style="width:100%;max-height:46vh;object-fit:contain;border-radius:14px;display:block">`:''}<button class="ghost" data-act="pedcomp" data-v="${p.id}">Abrir comprovante</button>`:`<span class="sub">${REAL?'Carregando o comprovante…':'Comprovante de demonstração'}</span>`}`;
+/* pagamento de lounge: mostra (e deixa escolher) em qual lounge o dinheiro entra */
+const ehPgLounge=p=>p.tipo==='lanc'&&p.mov==='in'&&p.cat==='Lounges';
+const lgDoPed=p=>S.lounges.find(g=>g.id===p.lounge||(p.lounge&&g._sid===p.lounge))||S.lounges.find(g=>g.did===p.alvo&&p.desc===`${lgName(g)} · ${g.cliente}`);
+const lgOpcoes=(did,sel)=>`<option value="">Escolher o lounge</option>${S.lounges.filter(g=>g.did===did).sort((x,y)=>x.num-y.num).map(g=>`<option value="${g.id}" ${sel===g.id?'selected':''}>${lgName(g)} · ${esc(g.cliente)} (falta ${brl(Math.max(0,g.valor-lgPaid(g.id)))})</option>`).join('')}`;
+function vincPed(p,s){
+  if(!ehPgLounge(p)||!S.lounges.some(g=>g.did===p.alvo))return '';
+  const sel=s.lounge!==undefined?s.lounge:(lgDoPed(p)||{}).id||'';
+  return `<span class="sub">Vai entrar no lounge</span><select class="sel" id="revlg" aria-label="Lounge deste pagamento">${lgOpcoes(p.alvo,sel)}</select>`}
 function revSheet(s){
   const p=S.pedidos.find(x=>x.id===s.pid),nome=esc(nomeSoc(p.socio));
   if(!adm()||!pedAberto(p))return detSheet(p);
   let card,ok,no;
   if(p.tipo==='pagar'){ok='Marcar como pago';no='Recusar pedido';
     card=`<b>${esc(p.desc)}</b><span class="sub">Pedido de ${nome} · ${esc(p.cat)} · ${alvoTxt(p.alvo)}${p.venc?' · pagar até '+dd(p.venc):''}</span><span class="v num">${brl(p.valor)}</span>
-    <div class="pix"><span><span class="sub">Chave Pix</span><br>${esc(p.pix)}</span><button class="paybtn" data-act="copypix" data-v="${p.id}">Copiar</button></div>${p.anexo?clip(esc(p.anexo)):''}`}
+    <div class="pix"><span><span class="sub">Chave Pix</span><br>${esc(p.pix)}</span><button class="paybtn" data-act="copypix" data-v="${p.id}">Copiar</button></div>${p.anexo?compPed(p):''}`}
   else if(p.tipo==='lanc'){ok='Aprovar e lançar';no='Recusar';
-    card=`<b>${p.mov==='out'?'Saída':'Entrada'}: ${esc(p.desc||p.cat)}</b><span class="sub">Lançado por ${nome} · ${esc(p.cat)} · ${p.cat==='Aporte'?esc(nomeSoc(p.socioAporte)):alvoTxt(p.alvo)}</span><span class="v num">${brl(p.valor)}</span>${p.anexo?clip(esc(p.anexo)):'<span class="sub">Sem comprovante anexado</span>'}`}
+    card=`<b>${p.mov==='out'?'Saída':'Entrada'}: ${esc(p.desc||p.cat)}</b><span class="sub">Lançado por ${nome} · ${esc(p.cat)} · ${p.cat==='Aporte'?esc(nomeSoc(p.socioAporte)):alvoTxt(p.alvo)}</span><span class="v num">${brl(p.valor)}</span>${p.anexo?compPed(p):'<span class="sub">Sem comprovante anexado</span>'}${vincPed(p,s)}`}
   else if(p.tipo==='plano'){ok=p.novo?'Aprovar inclusão':'Aprovar alteração';no='Recusar';
     card=`<b>${esc(pedTitulo(p))}</b><span class="sub">Pedido de ${nome} · ${alvoTxt(p.alvo)}</span><span class="v num">${p.novo?brl(p.para):brl(p.de)+' → '+brl(p.para)}</span>${p.desc?`<span>${esc(p.desc)}</span>`:''}<span>“${esc(p.justif)}”</span>`}
   else if(p.tipo==='lounge'){ok='Aprovar venda';no='Recusar';
@@ -1528,7 +1539,7 @@ function sheetHTML(){
       return `${can?(!ein&&x.itens&&x.itens.length?`<button class="ghost" data-act="planoadd">Adicionar item</button>`:`<button class="ghost" data-act="planoedit">${ein?'Mudar esperado':'Mudar planejado'}</button>`)+`${integr?'':`<button class="ghost" style="color:var(--neg)" data-act="delcatask">Excluir categoria</button>`}`:''}<button class="ghost" data-act="close">Fechar</button>`})()}`}
   if(s.mode==='ldet'){const l=S.lancs.find(q=>q.id===s.lid),i=l.tipo==='in',a=adm();
     const link=l.comp?`<button class="link" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>';
-    const R=[['Valor',`<span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(l.valor)}</span>`],['Categoria',esc(l.cat)],l.dia&&['Data',dd(l.dia)],['Evento',esc(l.alvo==='aporte'?'Aporte de '+nomeSoc(l.socio):i&&l.alvo==='geral'?'Entradas gerais':alvoTxt(l.alvo))],['Lançado por',esc(l.por?nomeSoc(l.por):'Administrador')],l.lounge&&['Destino',esc((()=>{const g=S.lounges.find(x=>x.id===l.lounge);return g?lgName(g)+' · '+g.cliente:'Lounge'})())],l.obs&&['Descrição',esc(l.obs)],(!i||l.comp||a)&&['Comprovante',link]].filter(Boolean);
+    const R=[['Valor',`<span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(l.valor)}</span>`],['Categoria',esc(l.cat)],l.dia&&['Data',dd(l.dia)],['Evento',esc(l.alvo==='aporte'?'Aporte de '+nomeSoc(l.socio):i&&l.alvo==='geral'?'Entradas gerais':alvoTxt(l.alvo))],['Lançado por',esc(l.por?nomeSoc(l.por):'Administrador')],l.lounge&&['Destino',esc((()=>{const g=S.lounges.find(x=>x.id===l.lounge);return g?lgName(g)+' · '+g.cliente:'Lounge'})())],a&&i&&!l.lounge&&l.cat==='Lounges'&&S.lounges.some(g=>g.did===l.alvo)&&['Lounge',`<select class="sel" id="ldlg" aria-label="Vincular ao lounge">${lgOpcoes(l.alvo,'')}</select>`],l.obs&&['Descrição',esc(l.obs)],(!i||l.comp||a)&&['Comprovante',link]].filter(Boolean);
     return `<div class="grab"></div><h3 class="sh">${esc(l.desc||l.cat)}</h3>
     <div class="list">${R.map(([k,v])=>`<div class="row" style="min-height:46px;align-items:flex-start"><span class="s" style="padding-top:2px">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`).join('')}</div>
     ${a?(s.confirmDel?`<p class="note">Excluir "${esc(l.desc||l.cat)}" (${brl(l.valor)})? Sai do extrato e do ${i?'recebido':'pago'} da noite. Não dá para desfazer.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="delok">Sim, excluir</button><button class="ghost" data-act="delno">Não</button>`:`<button class="ghost" style="color:var(--neg)" data-act="delask">Excluir ${i?'receita':'despesa'}</button>`):''}
@@ -1919,8 +1930,10 @@ function save(){
       if(p.tipo!=='tarefa')notify(p.socio,`Recusado: "${p.desc||p.cat}" · ${p.motivo||'sem motivo'}`);closeSheet();toast(p.tipo==='tarefa'?'Tarefa devolvida':'Recusado');render(true);return}
     if(p.tipo==='pagar'){S.lancs.push(L('out',p.valor,p.cat,p.alvo,p.desc,'',{dia:HOJE,comp:s.comp||p.anexo,compUrl:s.compUrl||p.anexoUrl,_path:s.comp?null:p._path,obs:p.obs||'',por:p.socio}));
       p.status='pago';notify(p.socio,`Pago: "${p.desc}" · ${brl(p.valor)}`);closeSheet();toast(`Pago · ${p.desc} · lançado em ${alvoTxt(p.alvo)}${s.comp?'':' · sem comprovante'}`);render(true);return}
-    else if(p.tipo==='lanc'){S.lancs.push(L(p.mov,p.valor,p.cat,p.alvo,p.desc,p.alvo==='aporte'?p.socioAporte:'',{dia:p.dia||HOJE,comp:p.anexo,compUrl:p.anexoUrl,_path:p._path,obs:p.obs||'',por:p.socio,lounge:p.lounge?(S.lounges.find(x=>x.id===p.lounge||x._sid===p.lounge)||{}).id||null:null}));
-      toast(`Aprovado · ${p.desc||p.cat} entrou no extrato`)}
+    else if(p.tipo==='lanc'){const lgSel=!ehPgLounge(p)?null:s.lounge!==undefined?S.lounges.find(g=>g.id===s.lounge):lgDoPed(p);
+      if(ehPgLounge(p)&&!lgSel&&S.lounges.some(g=>g.did===p.alvo)){toast('Escolha em qual lounge o pagamento entra');return}
+      S.lancs.push(L(p.mov,p.valor,p.cat,p.alvo,p.desc,p.alvo==='aporte'?p.socioAporte:'',{dia:p.dia||HOJE,comp:p.anexo,compUrl:p.anexoUrl,_path:p._path,obs:p.obs||'',por:p.socio,lounge:lgSel?lgSel.id:null}));
+      toast(lgSel?`Aprovado · entrou no ${lgName(lgSel)} · ${lgSel.cliente}`:`Aprovado · ${p.desc||p.cat} entrou no extrato`)}
     else if(p.tipo==='plano'){const d=getD(p.did),arr=p.kind==='in'?d.planoIn:d.plano,ln=arr.find(x=>x.cat===p.cat);if(ln){ln.v=p.para;if(p.desc)ln.desc=p.desc}else arr.push({cat:p.cat,v:p.para,desc:p.desc||''});agPlano(d);notify(p.socio,`Aprovado: ${pedTitulo(p)} · ${brl(p.para)}`);toast(p.novo?'Categoria incluída no planejado':'Alteração aprovada. Planejado atualizado')}
     else if(p.tipo==='lounge'){const free=lgFree(p.did),num=free.includes(p.num)?p.num:free[0];if(!num){toast('Esse dia não tem mais lounge livre');return}
       S.lounges.push({id:'l'+Date.now().toString(36),did:p.did,num,cliente:p.cliente,cpf:p.cpf,tel:p.tel,email:p.email,valor:p.valor,consumo:lgCons(p),entradas:lgEntr(p)});notify(p.socio,`Aprovado: venda do ${LOUNGES[num].nome} para ${p.cliente}`);toast(`Venda aprovada · ${LOUNGES[num].nome}`)}
@@ -2045,7 +2058,9 @@ document.addEventListener('click',e=>{
   else if(a==='reacesso'&&adm())openSheetRaw({mode:'reacesso',sid:v})
   else if(a==='reacessook'&&adm()&&s&&s.mode==='reacesso')reenviarAcesso(s.sid)
   else if(a==='aprovar'){const p=S.pedidos.find(x=>x.id===s.pid);p.status='aprovado';notify(p.socio,`Aprovado: "${p.desc}" · ${brl(p.valor)} · pagamento em breve`);closeSheet();toast('Aprovado. Fica como a pagar até você pagar');render(true)}
-  else if(a==='rev')openSheetRaw({mode:'rev',pid:+v,comp:null,recusando:false,motivo:''});
+  else if(a==='rev'){const folha={mode:'rev',pid:+v,comp:null,recusando:false,motivo:''};openSheetRaw(folha);
+    const p=S.pedidos.find(x=>x.id===+v);if(REAL&&p&&p._path)sbAssinar([p],'anexoUrl').then(()=>{if(S.sheet===folha)openSheetRaw(folha)}).catch(()=>{})}
+  else if(a==='pedcomp'){const p=S.pedidos.find(x=>x.id===+v);if(p&&p.anexoUrl)salvarComp({comp:p.anexo,compUrl:p.anexoUrl})}
   else if(a==='copypix'){const p=S.pedidos.find(x=>x.id===+v);
     (navigator.clipboard?navigator.clipboard.writeText(p.pix):Promise.reject()).then(()=>toast('Chave Pix copiada')).catch(()=>toast('Copie a chave: '+p.pix))}
   else if(a==='recusar'){s.recusando=true;$('#sheet').innerHTML=sheetHTML()}
@@ -2239,6 +2254,8 @@ document.addEventListener('change',e=>{
     if(!REAL){toast('Foto atualizada');return}
     sbSalvarFoto(f).then(()=>toast('Foto salva no seu perfil')).catch(()=>{if(ant)S.fotos[meK()]=ant;else delete S.fotos[meK()];$('#sheet').innerHTML=sheetHTML();render(true);toast('Não consegui salvar a foto. Tente de novo.')})}return}
   if(id==='dest'){const g=S.lounges.find(x=>x.id===e.target.value);s.lounge=g?g.id:'';if(g){s.cat='Lounges';s.alvo=g.did;if(!s.desc)s.desc=`${lgName(g)} · ${g.cliente}`;if(!s.valor){const f=Math.max(0,g.valor-lgPaid(g.id));if(f)s.valor=String(f)}}$('#sheet').innerHTML=sheetHTML();return}
+  if(id==='revlg'){s.lounge=e.target.value;return}
+  if(id==='ldlg'){const l=S.lancs.find(q=>q.id===s.lid),g=S.lounges.find(x=>x.id===e.target.value);if(l&&g&&adm()){l.lounge=g.id;toast(`Vinculado ao ${lgName(g)} · ${g.cliente}`);$('#sheet').innerHTML=sheetHTML();render(true)}return}
   if(id==='soc'){s.socio=e.target.value;refreshSave()}
   else if(id==='alvo'){s.alvo=e.target.value;const lg=S.lounges.find(x=>x.id===s.lounge);if(lg&&lg.did!==s.alvo)s.lounge='';if(s.mode==='mov'&&s.tipo==='in'){$('#sheet').innerHTML=sheetHTML()}else refreshSave()}
   else if(id==='resp'){s.resp=e.target.value;refreshSave()}
