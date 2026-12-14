@@ -358,7 +358,7 @@ async function sbSync(){
   }while(S.syncDeNovo)}
   catch(e){toast(sbErro(e));S.syncRodando=false;await sbCarregarOperacao().catch(()=>{})}
   finally{S.syncRodando=false}}
-function sbAgendar(){if(!REAL||!S.sess)return;clearTimeout(S.syT);S.syT=setTimeout(sbSync,350)}
+function sbAgendar(){if(!REAL||!S.sess)return;clearTimeout(S.syT);S.syT=setTimeout(()=>{S.syT=0;sbSync()},350)}
 async function sbCarregarOperacao(){
   S.carregando=true;
   try{
@@ -370,6 +370,7 @@ async function sbCarregarOperacao(){
     S.pedidos=S.pedidos.filter(p=>p.tipo==='tarefa').concat(pe.map(COLS[2].from));
     S.vips=vi.map(COLS[3].from);S.bebidas=be.map(COLS[4].from);
     S.contagens={};co.forEach(r=>{S.contagens[r.evento_id]={por:chaveDePerfil(r.feita_por),h:hhmmDe(r.feita_em),_ok:true}});
+    S.lgPg=isOp()?(await sbRest('POST','rpc/lounges_pagos',{}).catch(()=>[])||[]).map(r=>({lounge:r.lounge_id,valor:Number(r.valor),dia:r.dia,tipo:'in'})):[];
     if(adm())S.log=at.map(a=>({h:hhmmDe(a.criado_em),txt:a.texto}));
     await sbAssinar(S.lancs,'compUrl').catch(()=>{});await sbAssinar(S.pedidos,'anexoUrl').catch(()=>{});
     sbSnap();
@@ -529,7 +530,9 @@ const S={tab:'hub',view:REAL?'login':'hub',ctx:null,wiz:null,sheet:null,role:'ad
 
 /* ---------- contas ---------- */
 const sum=a=>a.reduce((s,x)=>s+x.valor,0);
-const lgPaid=id=>sum(S.lancs.filter(l=>l.lounge===id&&l.tipo==='in'));
+/* a Operação não vê o Caixa: para ela os pagamentos vêm de lounges_pagos() */
+const lgPags=id=>(isOp()&&REAL?S.lgPg||[]:S.lancs).filter(l=>l.lounge===id&&l.tipo==='in');
+const lgPaid=id=>sum(lgPags(id));
 const lgName=g=>(LOUNGES[g.num]||{}).nome||`Lounge ${g.num}`;
 const getD=id=>id==='geral'?S.geral:S.datas.find(d=>d.id===id);
 const dTit=d=>d.id==='geral'?'Despesas gerais':dayShort(d.dia);
@@ -936,8 +939,8 @@ function loungesView(){
   ${extra>0?moreBtn('lgmore',S.lgmore,extra):''}`;
 }
 /* pedidos de venda ainda sem resposta: a Operação não tem a tela de pedidos, então vê aqui */
-function lgPendentes(did){const l=S.pedidos.filter(p=>p.tipo==='lounge'&&p.did===did&&p.status==='pendente');
-  return l.length?`<section class="sec"><h2>Aguardando aprovação</h2><div class="list">${l.map(p=>`<div class="row"><div class="grow"><div class="t wrap">${lgName(p)} · ${esc(p.cliente)}</div></div><span class="pill warn">Aguardando</span></div>`).join('')}</div></section>`:''}
+function lgPendentes(did){const l=S.pedidos.filter(p=>p.status==='pendente'&&((p.tipo==='lounge'&&p.did===did)||(p.tipo==='lanc'&&p.lounge&&p.alvo===did)));
+  return l.length?`<section class="sec"><h2>Aguardando aprovação</h2><div class="list">${l.map(p=>`<div class="row"><div class="grow"><div class="t wrap">${p.tipo==='lanc'?`Pagamento ${brl(p.valor)} · ${esc(p.desc)}`:`${lgName(p)} · ${esc(p.cliente)}`}</div></div><span class="pill warn">Aguardando</span></div>`).join('')}</div></section>`:''}
 function lgDateView(){
   const d=getD(S.ctx),ls=S.lounges.filter(g=>g.did===d.id).sort((x,y)=>x.num-y.num),t=lgStat(d.id),free=lgFree(d.id).length;
   return `<button class="back" data-act="tab" data-v="lounges">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
@@ -1428,6 +1431,7 @@ function alvoSelect(s,onlyDates,blank){
 function sheetOk(){
   const s=S.sheet;
   if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','evtipo','fixolista','reacesso','gacessos','gaedit','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
+  if(s.mode==='lgpag')return parseVal(s.valor)>0;
   if(s.mode==='nbeb')return !!(s.nome||'').trim()&&parseInt(String(s.qtd).replace(/\D/g,''),10)>0;
   if(s.mode==='nvip')return vipFalta(s).length===0;
   if(s.mode==='cadforce')return cadFalta(s).length===0;
@@ -1589,13 +1593,19 @@ function sheetHTML(){
     return `<div class="grab"></div><h3 class="sh">Free na lista · ${dayShort(d.dia)}</h3><p class="note">${free.length} ${free.length===1?'pessoa free':'pessoas free'} nesta data.</p>
     ${Object.entries(por).sort((x,y)=>y[1].length-x[1].length).map(([k,nomes])=>`<div class="card"><div style="display:flex;justify-content:space-between;gap:10px"><b>${esc(k==='admin'?ADMIN_NOME+' (você)':nomeSoc(k))}</b><span class="pill neg num">${nomes.length} free</span></div><div class="sub" style="margin-top:6px">${nomes.sort((x,y)=>x.localeCompare(y,'pt-BR')).map(esc).join('<br>')}</div></div>`).join('')}
     <button class="ghost" data-act="close">Fechar</button>`}
-  if(s.mode==='lgdet'){const g=S.lounges.find(x=>x.id===s.lid),d=getD(g.did),p=lgPaid(g.id),f=Math.max(0,g.valor-p),pays=S.lancs.filter(l=>l.lounge===g.id&&l.tipo==='in').sort((x,y)=>(x.dia||'')<(y.dia||'')?-1:1),a=adm();
+  if(s.mode==='lgdet'){const g=S.lounges.find(x=>x.id===s.lid),d=getD(g.did),p=lgPaid(g.id),f=Math.max(0,g.valor-p),pays=lgPags(g.id).slice().sort((x,y)=>(x.dia||'')<(y.dia||'')?-1:1),a=adm();
     const row=([k,v])=>`<div class="row" style="min-height:34px;padding-top:4px;padding-bottom:4px;font-size:14px"><span class="s">${k}</span><span style="margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
     return `<div class="grab"></div><h3 class="sh" style="margin:0">${lgName(g)} · ${dayShort(d.dia)}</h3>
     <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-color:${f>0?'var(--neg)':'var(--pos,#4fd1a5)'}"><div><div class="s" style="font-weight:600;letter-spacing:.04em;text-transform:uppercase">${f>0?'Falta pagar':'Quitado'}</div><div class="s">Pago ${brl(p)} de ${brl(g.valor)}</div></div><b class="num ${f>0?'neg-t':'pos-t'}" style="font-size:26px;line-height:1">${f>0?brl(f):'R$ 0'}</b></div>
     <div class="list">${[['Cliente',esc(g.cliente)],['CPF',g.cpf?esc(a?g.cpf:'***.'+String(g.cpf).slice(4,11)+'-**'):'<span class="s">Não informado</span>'],['Telefone',g.tel?esc(g.tel):'<span class="s">Não informado</span>'],...(g.email?[['E-mail',esc(g.email)]]:[]),['Valor do lounge',`<span class="num">${brl(g.valor)}</span>`],['Consumação',`<span class="num">${brl(lgCons(g))}</span>`],['Entradas liberadas',`<span class="num">${lgEntr(g)}</span>`]].map(row).join('')}</div>
-    <section class="sec" style="gap:6px"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>`<div class="row" style="min-height:44px;padding-top:4px;padding-bottom:4px;flex-wrap:wrap;gap:8px"><button data-act="ldet" data-v="${l.id}" aria-label="Detalhes do pagamento" style="flex:1;min-width:140px;display:flex;justify-content:space-between;gap:10px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></button>${l.comp?`<button class="cut" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
-    ${a?(s.confirmDel?`<p class="note">Remover o ${lgName(g)} de ${esc(g.cliente)}? Os pagamentos já recebidos continuam no extrato, sem ligação com o lounge.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="lgdelok">Sim, remover</button><button class="ghost" data-act="lgdelno">Não</button>`:`${f>0?`<button class="cta" data-act="lgrec" data-v="${g.id}">Receber pagamento</button>`:''}<div style="display:flex;gap:10px"><button class="ghost" style="flex:1;color:var(--neg);height:44px;padding:0" data-act="lgdelask">Remover</button><button class="ghost" style="flex:1;height:44px;padding:0" data-act="close">Fechar</button></div>`):'<button class="ghost" data-act="close">Fechar</button>'}`}
+    <section class="sec" style="gap:6px"><h2>Pagamentos recebidos</h2>${pays.length?`<div class="list">${pays.map(l=>isOp()?`<div class="row" style="min-height:40px;justify-content:space-between"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></div>`:`<div class="row" style="min-height:44px;padding-top:4px;padding-bottom:4px;flex-wrap:wrap;gap:8px"><button data-act="ldet" data-v="${l.id}" aria-label="Detalhes do pagamento" style="flex:1;min-width:140px;display:flex;justify-content:space-between;gap:10px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left"><span class="t">${l.dia?dd(l.dia):''}</span><span class="num pos-t">+ ${brl(l.valor)}</span></button>${l.comp?`<button class="cut" data-act="vercomp" data-v="${l.id}">Ver comprovante</button>`:a?`<label class="cut" for="acomp-${l.id}">Anexar comprovante</label><input type="file" id="acomp-${l.id}" class="vh" accept="image/*,application/pdf">`:'<span class="pill warn">Sem comprovante</span>'}</div>`).join('')}</div>`:'<div class="card sub">Nenhum pagamento ainda.</div>'}</section>
+    ${a?(s.confirmDel?`<p class="note">Remover o ${lgName(g)} de ${esc(g.cliente)}? Os pagamentos já recebidos continuam no extrato, sem ligação com o lounge.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="lgdelok">Sim, remover</button><button class="ghost" data-act="lgdelno">Não</button>`:`${f>0?`<button class="cta" data-act="lgrec" data-v="${g.id}">Receber pagamento</button>`:''}<div style="display:flex;gap:10px"><button class="ghost" style="flex:1;color:var(--neg);height:44px;padding:0" data-act="lgdelask">Remover</button><button class="ghost" style="flex:1;height:44px;padding:0" data-act="close">Fechar</button></div>`):`${S.pedidos.filter(x=>x.tipo==='lanc'&&x.lounge===g.id&&x.status==='pendente').map(x=>`<div class="card" style="display:flex;justify-content:space-between;gap:8px;padding:10px 14px"><span class="num">+ ${brl(x.valor)}</span><span class="pill warn">Aguardando aprovação</span></div>`).join('')}${f>0?`<button class="cta" data-act="lgpag" data-v="${g.id}">Receber pagamento</button>`:''}<button class="ghost" data-act="close">Fechar</button>`}`}
+  if(s.mode==='lgpag'){const g=S.lounges.find(x=>x.id===s.lid),f=Math.max(0,g.valor-lgPaid(g.id));
+    return `<div class="grab"></div><h3 class="sh">Receber pagamento</h3><p class="note">${lgName(g)} · ${esc(g.cliente)} · falta ${brl(f)}. Só entra depois que o administrador aprovar.</p>
+    <label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.valor)}" aria-label="Valor"></label>
+    <label class="lbl" for="ldia">Data em que recebemos</label><input class="txt" type="date" id="ldia" value="${esc(s.dia)}" aria-label="Data do pagamento">
+    ${attach(s,'Anexar comprovante do Pix')}
+    <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Enviar para aprovação</button><button class="ghost" data-act="close">Cancelar</button>`}
   if(s.mode==='nlounge'){const free=lgFree(s.did),d=getD(s.did);
     return `<div class="grab"></div><h3 class="sh">${s.req?'Pedir venda de lounge':'Vender lounge'} · ${dayShort(d.dia)}</h3>${s.req?'<p class="note">Só entra depois que o administrador aprovar.</p>':''}
     <div class="lbl">Qual lounge?</div><div class="chips">${free.map(n=>`<button class="chip ${s.num===n?'on':''}" data-act="lgnum" data-v="${n}">${LOUNGES[n].nome}</button>`).join('')}</div>
@@ -1831,6 +1841,9 @@ function save(){
   if(s.mode==='acesso'&&s.tipo==='op'){const c=credAcesso(s.nome,s.nasc),nm=c.user.split('.')[0];S.acessosOp.push({id:'a'+Date.now().toString(36),nome:nm,email:s.email.trim(),user:c.user,baloes:OP_ALL.filter(k=>s.baloes.includes(k))});logEv(`Você liberou a operação para ${nm}`);closeSheet();toast(`Acesso de operação enviado para ${s.email.trim()}`);render(true);return}
   if(s.mode==='acesso'){const c=credAcesso(s.nome,s.nasc);S.acessos=[...(S.acessos||[]),{email:s.email.trim(),user:c.user,h:hhmm()}];logEv(`Você enviou o acesso de ${c.user.split('.')[0]}`);closeSheet();toast(`Acesso enviado para ${s.email.trim()}`);render(true);return}
   if(s.mode==='nbeb'){S.bebidas.push({id:'b'+Date.now().toString(36),did:s.did,nome:s.nome.trim(),un:s.un,qtd:parseInt(String(s.qtd).replace(/\D/g,''),10),sobrou:null});closeSheet();toast(`${s.nome.trim()} adicionado`);render(true);return}
+  if(s.mode==='lgpag'){const g=S.lounges.find(x=>x.id===s.lid);if(!g||!sheetOk())return;
+    S.pedidos.push({id:S.nextPed++,tipo:'lanc',mov:'in',socio:S.me,valor:parseVal(s.valor),cat:'Lounges',alvo:g.did,lounge:g._sid||g.id,desc:`${lgName(g)} · ${g.cliente}`,dia:/^\d{4}-\d{2}-\d{2}$/.test(s.dia||'')?s.dia:HOJE,obs:'',anexo:s.comp,anexoUrl:s.compUrl,status:'pendente'});
+    closeSheet();toast('Pagamento enviado. Só entra depois que o administrador aprovar.');render(true);return}
   if(s.mode==='nvip'&&lotaStat(s.did).cheia){closeSheet();toast('Lotação máxima atingida. Lista VIP travada.');return}
   if(s.mode==='nvip'){const v={id:'v'+Date.now().toString(36),did:s.did,nome:s.nome.trim(),cpf:'',desc:s.desc,entrou:null,por:meK()};S.vips.push(v);closeSheet();toast(`${v.nome.split(' ')[0]} na lista VIP`);render(true);return}
   if(s.mode==='vipcola'){const {entram}=vipColaInfo(s),base=Date.now().toString(36);entram.forEach((nome,i)=>S.vips.push({id:'v'+base+'_'+i,did:s.did,nome,cpf:'',desc:s.desc,entrou:null,por:meK()}));closeSheet();toast(`${entram.length} ${entram.length===1?'nome adicionado':'nomes adicionados'}`);render(true);return}
@@ -1906,7 +1919,7 @@ function save(){
       if(p.tipo!=='tarefa')notify(p.socio,`Recusado: "${p.desc||p.cat}" · ${p.motivo||'sem motivo'}`);closeSheet();toast(p.tipo==='tarefa'?'Tarefa devolvida':'Recusado');render(true);return}
     if(p.tipo==='pagar'){S.lancs.push(L('out',p.valor,p.cat,p.alvo,p.desc,'',{dia:HOJE,comp:s.comp||p.anexo,compUrl:s.compUrl||p.anexoUrl,_path:s.comp?null:p._path,obs:p.obs||'',por:p.socio}));
       p.status='pago';notify(p.socio,`Pago: "${p.desc}" · ${brl(p.valor)}`);closeSheet();toast(`Pago · ${p.desc} · lançado em ${alvoTxt(p.alvo)}${s.comp?'':' · sem comprovante'}`);render(true);return}
-    else if(p.tipo==='lanc'){S.lancs.push(L(p.mov,p.valor,p.cat,p.alvo,p.desc,p.alvo==='aporte'?p.socioAporte:'',{dia:HOJE,comp:p.anexo,compUrl:p.anexoUrl,_path:p._path,obs:p.obs||'',por:p.socio}));
+    else if(p.tipo==='lanc'){S.lancs.push(L(p.mov,p.valor,p.cat,p.alvo,p.desc,p.alvo==='aporte'?p.socioAporte:'',{dia:p.dia||HOJE,comp:p.anexo,compUrl:p.anexoUrl,_path:p._path,obs:p.obs||'',por:p.socio,lounge:p.lounge?(S.lounges.find(x=>x.id===p.lounge||x._sid===p.lounge)||{}).id||null:null}));
       toast(`Aprovado · ${p.desc||p.cat} entrou no extrato`)}
     else if(p.tipo==='plano'){const d=getD(p.did),arr=p.kind==='in'?d.planoIn:d.plano,ln=arr.find(x=>x.cat===p.cat);if(ln){ln.v=p.para;if(p.desc)ln.desc=p.desc}else arr.push({cat:p.cat,v:p.para,desc:p.desc||''});agPlano(d);notify(p.socio,`Aprovado: ${pedTitulo(p)} · ${brl(p.para)}`);toast(p.novo?'Categoria incluída no planejado':'Alteração aprovada. Planejado atualizado')}
     else if(p.tipo==='lounge'){const free=lgFree(p.did),num=free.includes(p.num)?p.num:free[0];if(!num){toast('Esse dia não tem mais lounge livre');return}
@@ -2094,6 +2107,7 @@ document.addEventListener('click',e=>{
   else if(a==='lgdet')openSheetRaw({mode:'lgdet',lid:v})
   else if(a==='lgnew'){const did=t.dataset.d||(S.ctx&&getD(S.ctx)?S.ctx:S.datas.find(d=>d.status!=='fechada').id),free=lgFree(did);if(!free.length){toast('Todos os lounges dessa data já foram vendidos');return}openSheetRaw({mode:'nlounge',did,num:free[0],cliente:'',cpf:'',tel:'',email:'',...lgPadrao(free[0]),req:!adm()});ctPreparar()}
   else if(a==='lgnum'){if(s.num!==+v){s.num=+v;Object.assign(s,lgPadrao(s.num))}$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='lgpag'&&!adm()){const g=S.lounges.find(x=>x.id===v),f=Math.max(0,g.valor-lgPaid(g.id));openSheetRaw({mode:'lgpag',lid:v,valor:f?String(f):'',dia:HOJE,comp:null,compUrl:null})}
   else if(a==='lgrec'&&adm()){const g=S.lounges.find(x=>x.id===v),falta=Math.max(0,g.valor-lgPaid(g.id));openSheetRaw(baseSheet({tipo:'in',cat:'Lounges',alvo:g.did,lounge:g.id,desc:`${lgName(g)} · ${g.cliente}`,valor:falta?String(falta):''}))}
   else if(a==='lgdelask'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='lgdelno'){s.confirmDel=false;$('#sheet').innerHTML=sheetHTML()}
