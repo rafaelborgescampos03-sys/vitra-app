@@ -1330,10 +1330,12 @@ function extrato(){
     <span class="num ${i?'pos-t':''}">${i?'+ ':'− '}${brl(r.valor)}</span></${r.id?'button':'div'}>`}).join('')}</div>`).join(''):'<div class="card sub">Nada encontrado com esses filtros.</div>'}
   ${total>3?`<button class="more" data-act="allmov" aria-expanded="${!!S.allMov}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${S.allMov?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${S.allMov?'Ver menos':'Ver mais '+(total-3)}</button>`:''}`;
 }
+/* ordem da fila: primeiro o que mexe com dinheiro, depois planejado, por último tarefas */
+const pedPrio=p=>p.tipo==='tarefa'?2:p.tipo==='plano'?1:0;
 function aprovacoes(){
   const mine=S.pedidos.filter(p=>adm()||p.socio===S.me);
   const pend=mine.filter(pedAberto),hist=mine.filter(p=>!pedAberto(p)).sort((x,y)=>y.id-x.id);
-  const all=[...pend.sort((x,y)=>y.id-x.id),...hist],show=S.pmore?all:all.slice(0,3),extra=all.length-3,pv=sum(pend.filter(p=>p.valor));
+  const all=[...pend.sort((x,y)=>pedPrio(x)-pedPrio(y)||y.id-x.id),...hist],show=S.pmore?all:all.slice(0,3),extra=all.length-3,pv=sum(pend.filter(p=>p.valor));
   const head=pend.length?`<b>${pend.length}</b> ${adm()?(pend.length>1?'esperam você':'espera você'):(pend.length>1?'aguardam aprovação':'aguarda aprovação')}${pv?` · <span class="num">${brl(pv)}</span>`:''}`:(adm()?'Nada esperando. Tudo aprovado.':'Você não tem nada em aberto.');
   return `<div class="sub">${head}</div>
   ${all.length?`<div class="list">${show.map(pedRow).join('')}</div>`:''}
