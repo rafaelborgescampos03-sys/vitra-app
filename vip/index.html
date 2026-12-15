@@ -57,7 +57,7 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
     <form id="f" novalidate>
       <input id="nome" placeholder="Nome e sobrenome" aria-label="Nome e sobrenome" autocomplete="name" autocapitalize="words" maxlength="100">
       <input id="cpf" placeholder="CPF" aria-label="CPF" inputmode="numeric" autocomplete="off" maxlength="14">
-      <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" autocomplete="email" autocapitalize="none" maxlength="120">
+      <input id="tel" type="tel" inputmode="numeric" placeholder="Celular com DDD" aria-label="Celular com DDD" autocomplete="tel-national" maxlength="20">
       <div class="erro" id="erro" role="alert"></div>
       <button id="enviar">Entrar na lista VIP</button>
       <p class="nota">Seus dados são usados pela Vitra para a lista, a portaria e o contato sobre os eventos.</p>
@@ -81,7 +81,7 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
   var URL_SB='https://voakcmsylidfwbhtacmm.supabase.co', KEY='sb_publishable_l6VHaegNufKIvg1yuP9ULg_j-Cl1AjS';
   var $=function(id){return document.getElementById(id)};
   var info=null, desvio=0, relogio=null, estado='';
-  var ERROS={nome:'Escreva nome e sobrenome, só com letras.',cpf:'Confira o CPF.',email:'Confira o e-mail.',
+  var ERROS={nome:'Escreva nome e sobrenome, só com letras.',cpf:'Confira o CPF.',tel:'Confira o celular, com DDD.',
     limite:'Muitos cadastros saindo desta internet. Tente pelo 4G ou fale com a gente.'};
 
   function rpc(fn,corpo){
@@ -130,6 +130,12 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
     var d=this.value.replace(/\D/g,'').slice(0,11);
     this.value=d.replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/,'$1.$2.$3-$4');
   });
+  /* só os números, sem o +55 que o preenchimento automático às vezes coloca */
+  function soTel(v){var d=v.replace(/\D/g,'');return d.length===13&&d.slice(0,2)==='55'?d.slice(2):d}
+  $('tel').addEventListener('input',function(){
+    var d=soTel(this.value).slice(0,11);
+    this.value=d.length>7?'('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7):d.length>2?'('+d.slice(0,2)+') '+d.slice(2):d;
+  });
   function cpfOk(v){
     var d=v.replace(/\D/g,'');if(d.length!==11||/^(\d)\1+$/.test(d))return false;
     for(var n=9;n<11;n++){var s=0;for(var i=0;i<n;i++)s+=+d[i]*(n+1-i);if((s*10)%11%10!==+d[n])return false}
@@ -137,11 +143,11 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
   }
   $('f').addEventListener('submit',function(ev){
     ev.preventDefault();
-    var nome=$('nome').value.replace(/\s+/g,' ').trim(), cpf=$('cpf').value, email=$('email').value.trim(), e=$('erro');
-    var falha=nome.split(' ').length<2?'nome':!cpfOk(cpf)?'cpf':!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)?'email':'';
+    var nome=$('nome').value.replace(/\s+/g,' ').trim(), cpf=$('cpf').value, tel=$('tel').value, e=$('erro');
+    var falha=nome.split(' ').length<2?'nome':!cpfOk(cpf)?'cpf':!/^[1-9]\d9\d{8}$/.test(soTel(tel))?'tel':'';
     if(falha){e.textContent=ERROS[falha];$(falha).focus();return}
     e.textContent='';$('enviar').disabled=true;
-    rpc('vip_link_entrar',{p_nome:nome,p_cpf:cpf,p_email:email}).then(function(j){
+    rpc('vip_link_entrar',{p_nome:nome,p_cpf:cpf,p_tel:soTel(tel)}).then(function(j){
       $('enviar').disabled=false;
       if(j.ok){$('f').reset();mostrar('dentro')}
       else if(j.erro==='fechada'){estado='';carregar()}
