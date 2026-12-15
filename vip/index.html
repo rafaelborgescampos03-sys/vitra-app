@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Lista VIP · Vitra</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#1a1522">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://voakcmsylidfwbhtacmm.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&family=Syncopate:wght@400&family=Yellowtail&display=swap">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#1A1522;color:#F3F1F8;font:15px/1.45 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:420px;margin:0 auto;padding:calc(28px + env(safe-area-inset-top,0px)) 20px calc(32px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px;text-align:center}
+.brand{font:400 64px/1.1 Yellowtail,'Brush Script MT',cursive;background:linear-gradient(180deg,#fff 5%,#A7ACBA 55%,#EEF0F6 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding-right:4px}
+.sub2{font:400 10px Syncopate,sans-serif;letter-spacing:.3em;color:#ABA5BC;margin-top:-10px}
+h1{font:700 24px/1.2 'Space Grotesk',system-ui,sans-serif;margin:14px 0 0}
+p{margin:0;color:#ABA5BC}
+p b{color:#F3F1F8}
+input{width:100%;font:16px Inter,system-ui,sans-serif;color:#F3F1F8;background:#251F30;border:1px solid #40374F;border-radius:14px;padding:15px 16px}
+input:focus{outline:2px solid #D3D7E2;outline-offset:1px}
+button{font:600 16px Inter,system-ui,sans-serif;background:#E4E7EE;color:#0A0A0D;border:0;border-radius:14px;padding:15px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.ghost{background:none;color:#D3D7E2;border:1px solid #40374F}
+form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.relogio{display:flex;gap:8px;justify-content:center;margin:8px 0}
+.relogio div{flex:1;background:#251F30;border:1px solid #40374F;border-radius:16px;padding:14px 4px}
+.relogio b{display:block;font:700 28px 'Space Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.relogio span{font-size:11px;color:#ABA5BC}
+.erro{color:#FF6B7A;min-height:1.4em}
+.nota{font-size:12px}
+</style>
+</head>
+<body>
+<main>
+  <span class="brand">Vitra</span>
+  <span class="sub2">LISTA VIP</span>
+
+  <section id="carregando"><p>Carregando...</p></section>
+
+  <section id="espera" hidden>
+    <h1>A próxima lista VIP abre em</h1>
+    <div class="relogio" aria-live="off">
+      <div id="bd"><b id="d">0</b><span>dias</span></div>
+      <div><b id="h">00</b><span>horas</span></div>
+      <div><b id="m">00</b><span>min</span></div>
+      <div><b id="s">00</b><span>seg</span></div>
+    </div>
+    <p>Festa: <b id="dia1"></b><br>A lista abre às <b>12h</b> e fecha às <b>20h</b> (horário de Brasília).</p>
+  </section>
+
+  <section id="aberta" hidden>
+    <h1>Coloque seu nome na lista</h1>
+    <p>Festa <b id="dia2"></b> · a lista fecha às <b>20h</b></p>
+    <form id="f" novalidate>
+      <input id="nome" placeholder="Nome e sobrenome" aria-label="Nome e sobrenome" autocomplete="name" autocapitalize="words" maxlength="100">
+      <input id="cpf" placeholder="CPF" aria-label="CPF" inputmode="numeric" autocomplete="off" maxlength="14">
+      <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" autocomplete="email" autocapitalize="none" maxlength="120">
+      <div class="erro" id="erro" role="alert"></div>
+      <button id="enviar">Entrar na lista VIP</button>
+      <p class="nota">Seus dados são usados pela Vitra para a lista, a portaria e o contato sobre os eventos.</p>
+    </form>
+  </section>
+
+  <section id="dentro" hidden>
+    <h1>Você está na lista VIP ✓</h1>
+    <p>Festa <b id="dia3"></b><br>Leve um documento com foto para a portaria.</p>
+    <p style="margin-top:14px"><button type="button" class="ghost" id="outra">Colocar outra pessoa</button></p>
+  </section>
+
+  <section id="aviso" hidden>
+    <h1 id="avt"></h1>
+    <p id="avp"></p>
+    <p style="margin-top:14px"><button type="button" class="ghost" id="denovo">Atualizar</button></p>
+  </section>
+</main>
+<script>
+(function(){
+  var URL_SB='https://voakcmsylidfwbhtacmm.supabase.co', KEY='sb_publishable_l6VHaegNufKIvg1yuP9ULg_j-Cl1AjS';
+  var $=function(id){return document.getElementById(id)};
+  var info=null, desvio=0, relogio=null, estado='';
+  var ERROS={nome:'Escreva nome e sobrenome, só com letras.',cpf:'Confira o CPF.',email:'Confira o e-mail.',
+    limite:'Muitos cadastros saindo desta internet. Tente pelo 4G ou fale com a gente.'};
+
+  function rpc(fn,corpo){
+    return fetch(URL_SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(corpo||{})})
+      .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()});
+  }
+  function mostrar(id){estado=id;['carregando','espera','aberta','dentro','aviso'].forEach(function(x){$(x).hidden=x!==id})}
+  function aviso(t,p){$('avt').textContent=t;$('avp').textContent=p;mostrar('aviso')}
+  function dataBR(iso){
+    var p=iso.split('-'), dt=new Date(Date.UTC(+p[0],+p[1]-1,+p[2],12));
+    return ['domingo','segunda','terça','quarta','quinta','sexta','sábado'][dt.getUTCDay()]+', '+p[2]+'/'+p[1];
+  }
+  function agora(){return Date.now()+desvio}
+  function dois(n){return (n<10?'0':'')+n}
+  function tique(){
+    if(!info||!info.dia)return;
+    var t=agora(), abre=Date.parse(info.abre), fecha=Date.parse(info.fecha);
+    if(estado==='espera'){
+      var f=Math.max(0,Math.ceil((abre-t)/1000));
+      if(f===0){carregar();return}
+      var d=Math.floor(f/86400);
+      $('d').textContent=d;$('bd').hidden=d===0;
+      $('h').textContent=dois(Math.floor(f%86400/3600));$('m').textContent=dois(Math.floor(f%3600/60));$('s').textContent=dois(f%60);
+    }else if(t>=fecha){carregar()}
+  }
+  function desenhar(){
+    if(!info.dia){aviso('Em breve','A próxima festa ainda não foi marcada. Volte em alguns dias.');return}
+    var txt=dataBR(info.dia);$('dia1').textContent=txt;$('dia2').textContent=txt;$('dia3').textContent=txt;
+    var t=agora();
+    if(t<Date.parse(info.abre)){mostrar('espera');tique()}
+    else if(info.cheia){aviso('Lista lotada','A lista VIP de '+txt+' já atingiu o limite.')}
+    else mostrar('aberta');
+  }
+  var buscando=false;
+  function carregar(){
+    if(buscando)return;buscando=true;
+    var antes=Date.now();
+    rpc('vip_link_info').then(function(j){
+      info=j;desvio=Date.parse(j.agora)-(antes+Date.now())/2;buscando=false;
+      if(estado==='dentro')return;
+      desenhar();
+    }).catch(function(){buscando=false;info=null;aviso('Sem conexão','Não consegui carregar a lista agora. Tente de novo.')});
+  }
+
+  $('cpf').addEventListener('input',function(){
+    var d=this.value.replace(/\D/g,'').slice(0,11);
+    this.value=d.replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/,'$1.$2.$3-$4');
+  });
+  function cpfOk(v){
+    var d=v.replace(/\D/g,'');if(d.length!==11||/^(\d)\1+$/.test(d))return false;
+    for(var n=9;n<11;n++){var s=0;for(var i=0;i<n;i++)s+=+d[i]*(n+1-i);if((s*10)%11%10!==+d[n])return false}
+    return true;
+  }
+  $('f').addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var nome=$('nome').value.replace(/\s+/g,' ').trim(), cpf=$('cpf').value, email=$('email').value.trim(), e=$('erro');
+    var falha=nome.split(' ').length<2?'nome':!cpfOk(cpf)?'cpf':!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)?'email':'';
+    if(falha){e.textContent=ERROS[falha];$(falha).focus();return}
+    e.textContent='';$('enviar').disabled=true;
+    rpc('vip_link_entrar',{p_nome:nome,p_cpf:cpf,p_email:email}).then(function(j){
+      $('enviar').disabled=false;
+      if(j.ok){$('f').reset();mostrar('dentro')}
+      else if(j.erro==='fechada'){estado='';carregar()}
+      else if(j.erro==='lotada'){info.cheia=true;desenhar()}
+      else e.textContent=ERROS[j.erro]||'Não consegui colocar na lista. Tente de novo.';
+    }).catch(function(){$('enviar').disabled=false;e.textContent='Sem conexão. Tente de novo.'});
+  });
+  $('outra').addEventListener('click',function(){estado='';if(info)desenhar();carregar()});
+  $('denovo').addEventListener('click',function(){mostrar('carregando');carregar()});
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)carregar()});
+  setInterval(tique,1000);
+  carregar();
+})();
+</script>
+</body>
+</html>
