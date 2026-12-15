@@ -48,12 +48,12 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
       <div><b id="m">00</b><span>min</span></div>
       <div><b id="s">00</b><span>seg</span></div>
     </div>
-    <p>Festa: <b id="dia1"></b><br>A lista abre às <b>12h</b> e fecha às <b>20h</b> (horário de Brasília).</p>
+    <p>Próxima data: <b id="dia1"></b><br>A lista abre às <b>12h</b> e fecha às <b>20h</b> (horário de Brasília).</p>
   </section>
 
   <section id="aberta" hidden>
     <h1>Coloque seu nome na lista</h1>
-    <p>Festa <b id="dia2"></b> · a lista fecha às <b>20h</b></p>
+    <p>Data: <b id="dia2"></b> · a lista fecha às <b>20h</b></p>
     <form id="f" novalidate>
       <input id="nome" placeholder="Nome e sobrenome" aria-label="Nome e sobrenome" autocomplete="name" autocapitalize="words" maxlength="100">
       <input id="cpf" placeholder="CPF" aria-label="CPF" inputmode="numeric" autocomplete="off" maxlength="14">
@@ -66,7 +66,7 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
 
   <section id="dentro" hidden>
     <h1>Você está na lista VIP ✓</h1>
-    <p>Festa <b id="dia3"></b><br>Leve um documento com foto para a portaria.</p>
+    <p>Data: <b id="dia3"></b><br>Leve um documento com foto para a portaria.</p>
     <p style="margin-top:14px"><button type="button" class="ghost" id="outra">Colocar outra pessoa</button></p>
   </section>
 
@@ -108,7 +108,7 @@ form{display:flex;flex-direction:column;gap:10px;margin-top:6px}
     }else if(t>=fecha){carregar()}
   }
   function desenhar(){
-    if(!info.dia){aviso('Em breve','A próxima festa ainda não foi marcada. Volte em alguns dias.');return}
+    if(!info.dia){aviso('Em breve','A próxima data ainda não foi marcada. Volte em alguns dias.');return}
     var txt=dataBR(info.dia);$('dia1').textContent=txt;$('dia2').textContent=txt;$('dia3').textContent=txt;
     var t=agora();
     if(t<Date.parse(info.abre)){mostrar('espera');tique()}
