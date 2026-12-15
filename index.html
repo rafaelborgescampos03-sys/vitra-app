@@ -573,10 +573,10 @@ S.datas.forEach(d=>{if(d.tag==='Inauguração')d.tipo='inauguracao'});
 if(REAL){S.notifs=[];S.log=[];S.socios=[];S.datas=[];S.tarefas=[];S.lancs=[];S.pedidos=[];S.lounges=[];S.vips=[];S.bebidas=[];S.contagens={};S.cont=null;S.acessosOp=[];S.acessos=[];S.fotos={};S.geral.plano=[];S.geral.planoIn=[]}
 const adm=()=>S.role==='admin';
 const custosD=id=>id==='geral'?S.lancs.filter(l=>['geral','pre','fixo'].includes(l.alvo)&&l.tipo==='out'):S.lancs.filter(l=>l.alvo===id&&l.tipo==='out');
-/* tipos de data: até 28 datas fixas (a inauguração é uma delas); todas dividem o custo fixo da casa. Extras ficam de fora */
+/* tipos de data: até 28 datas fixas, que dividem o custo fixo da casa. Inauguração e extras ficam de fora */
 const FIXAS_MAX=28,TIPO_NOME={fixa:'Data fixa',inauguracao:'Inauguração',extra:'Data extra'};
 const tipoD=d=>d.tipo||'fixa';
-const ehFixa=d=>tipoD(d)!=='extra';
+const ehFixa=d=>tipoD(d)==='fixa';
 const fixasN=()=>S.datas.filter(ehFixa).length;
 const temInaug=()=>S.datas.some(d=>tipoD(d)==='inauguracao');
 /* custos fixos da casa (planejados em Despesas gerais): cada um vira uma linha "(fixo)" no planejado de cada data fixa que ainda vai acontecer,
@@ -1168,7 +1168,7 @@ function datas(){
   const byD=(x,y)=>x.dia<y.dia?-1:1,all=[...S.datas.filter(d=>d.status!=='fechada').sort(byD),...S.datas.filter(d=>d.status==='fechada').sort(byD)],show=S.dmore?all:all.slice(0,5),extra=all.length-5;
   const nF=fixasN(),nE=S.datas.filter(d=>tipoD(d)==='extra').length;
   return `<div class="title">Agenda</div>
-  ${adm()?`<p class="note" style="margin:0 0 10px">Datas fixas <b class="num">${nF}/${FIXAS_MAX}</b> (com a inauguração: <b>${temInaug()?'ok':'falta'}</b>) · Extras <b class="num">${nE}</b>${nF>FIXAS_MAX?' · passou de 28!':''}</p>`:''}
+  ${adm()?`<p class="note" style="margin:0 0 10px">Datas fixas <b class="num">${nF}/${FIXAS_MAX}</b> · Inauguração: <b>${temInaug()?'ok':'falta'}</b> · Extras <b class="num">${nE}</b>${nF>FIXAS_MAX?' · passou de 28!':''}</p>`:''}
   <div class="list">${show.map(dateRow).join('')}</div>
   ${extra>0?`<button class="more" data-act="dmore" aria-expanded="${!!S.dmore}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="${S.dmore?'transform:rotate(180deg)':''}"><path d="M6 9l6 6 6-6"/></svg>${S.dmore?'Ver menos':'Ver mais '+extra}</button>`:''}`;
 }
@@ -1448,7 +1448,7 @@ function sheetOk(){
   if(s.mode==='nlounge')return !!s.num&&lgFalta(s).length===0;
   if(s.mode==='nplan')return (parseVal(s.valor)>0)&&!!s.cat&&(!s.req||!!(s.motivo||'').trim());
   if(s.mode==='preq')return parseVal(s.valor)>0&&parseVal(s.valor)!==s.de&&!!(s.motivo||'').trim();
-  if(s.mode==='nevento')return !!s.dia&&(s.tipo==='extra'||fixasN()<FIXAS_MAX||!!s.troca)&&(s.tipo!=='inauguracao'||!temInaug());
+  if(s.mode==='nevento')return !!s.dia&&(s.tipo!=='fixa'||fixasN()<FIXAS_MAX||!!s.troca)&&(s.tipo!=='inauguracao'||!temInaug());
   if(s.mode==='acesso')return acOk(s)&&(s.tipo!=='op'||(s.baloes||[]).length>0);
   if(s.mode==='nsocio')return !!s.nome.trim()&&(parseFloat(String(s.pct).replace(',','.'))||0)>0;
   if(s.mode==='ntarefa')return !!s.titulo.trim()&&(s.resps||[]).length>0;
@@ -1655,13 +1655,13 @@ function sheetHTML(){
     <div class="card" style="display:flex;justify-content:space-between"><span class="sub">Total</span><b class="num">${brl(rateioD(d))}</b></div>
     <button class="ghost" data-act="close">Fechar</button>`}
   if(s.mode==='evtipo'){const d=getD(s.did);
-    return `<div class="grab"></div><h3 class="sh">Tipo da data</h3><p class="note">${dayShort(d.dia)} hoje é ${TIPO_NOME[tipoD(d)].toLowerCase()}. Só as datas fixas, contando a inauguração, dividem o custo fixo da casa (${FIXAS_MAX} no total).</p>
-    <div class="list">${['fixa','inauguracao','extra'].map(k=>`<button class="row" data-act="evtiposet" data-v="${k}"><div class="grow"><div class="t">${TIPO_NOME[k]}</div><div class="s">${k==='extra'?'O custo fixo não entra':'Conta nas '+FIXAS_MAX+' e divide o custo fixo (1/'+FIXAS_MAX+')'}</div></div>${tipoD(d)===k?'<span class="pill pos">Atual</span>':''}</button>`).join('')}</div>
+    return `<div class="grab"></div><h3 class="sh">Tipo da data</h3><p class="note">${dayShort(d.dia)} hoje é ${TIPO_NOME[tipoD(d)].toLowerCase()}. Só as datas fixas dividem o custo fixo da casa (${FIXAS_MAX} no total). Inauguração e extras ficam de fora.</p>
+    <div class="list">${['fixa','inauguracao','extra'].map(k=>`<button class="row" data-act="evtiposet" data-v="${k}"><div class="grow"><div class="t">${TIPO_NOME[k]}</div><div class="s">${k!=='fixa'?'O custo fixo não entra':'Conta nas '+FIXAS_MAX+' e divide o custo fixo (1/'+FIXAS_MAX+')'}</div></div>${tipoD(d)===k?'<span class="pill pos">Atual</span>':''}</button>`).join('')}</div>
     <button class="ghost" data-act="close">Fechar</button>`}
-  if(s.mode==='nevento'){const nF=fixasN(),cheio=s.tipo!=='extra'&&nF>=FIXAS_MAX,tr=S.datas.filter(d=>tipoD(d)==='fixa'&&d.status!=='fechada').sort((a,b)=>a.dia<b.dia?-1:1);
+  if(s.mode==='nevento'){const nF=fixasN(),cheio=s.tipo==='fixa'&&nF>=FIXAS_MAX,tr=S.datas.filter(d=>tipoD(d)==='fixa'&&d.status!=='fechada').sort((a,b)=>a.dia<b.dia?-1:1);
     return `<div class="grab"></div><h3 class="sh">Novo evento</h3>
     <div class="seg" style="--n:3"><button data-act="evtipo2" data-v="fixa" class="${s.tipo==='fixa'?'on':''}">Fixa</button><button data-act="evtipo2" data-v="inauguracao" class="${s.tipo==='inauguracao'?'on':''}">Inauguração</button><button data-act="evtipo2" data-v="extra" class="${s.tipo==='extra'?'on':''}">Extra</button></div>
-    <p class="note">${s.tipo==='fixa'?`Datas fixas: ${nF} de ${FIXAS_MAX}. Dividem o custo fixo da casa.`:s.tipo==='inauguracao'?(temInaug()?'Já existe uma inauguração.':'A inauguração é uma das 28 e também divide o custo fixo.'):'Data extra: o custo fixo não entra.'}</p>
+    <p class="note">${s.tipo==='fixa'?`Datas fixas: ${nF} de ${FIXAS_MAX}. Dividem o custo fixo da casa.`:s.tipo==='inauguracao'?(temInaug()?'Já existe uma inauguração.':'A inauguração não conta nas 28 e não tem custo fixo.'):'Data extra: o custo fixo não entra.'}</p>
     ${cheio?`<div class="lbl">Já são ${FIXAS_MAX} datas fixas. Qual sai para essa entrar?</div><div class="list">${tr.map(d=>`<button class="row" data-act="evtroca" data-v="${d.id}" style="${s.troca===d.id?'outline:2px solid var(--pos)':''}"><div class="grow"><div class="t">${dayLong(d.dia)}${d.tag?' · '+esc(d.tag):''}</div></div>${s.troca===d.id?'<span class="pill pos">Sai</span>':''}</button>`).join('')}</div><p class="note">A data que sair é apagada se estiver vazia; se já tiver movimento, vira data extra.</p>`:''}
     <label class="lbl" for="edia">Data</label><input class="txt" type="date" id="edia" value="${esc(s.dia)}">
     <input class="txt" id="etag" placeholder="Nome do evento (opcional)" value="${esc(s.tag)}" aria-label="Nome do evento">
@@ -1882,11 +1882,11 @@ function save(){
     if(S.enviando)return;S.enviando=true;
     (async()=>{let velha=null;
       try{
-        if(s.tipo!=='extra'&&fixasN()>=FIXAS_MAX){velha=getD(s.troca);if(!velha)throw new Error('sem troca');
+        if(s.tipo==='fixa'&&fixasN()>=FIXAS_MAX){velha=getD(s.troca);if(!velha)throw new Error('sem troca');
           await sbRest('PATCH','eventos?id=eq.'+velha.id,{tipo:'extra'});velha.tipo='extra'}
         const r=await sbRest('POST','eventos',{dia:s.dia,nome:(s.tag||'').trim()||null,tipo:s.tipo||'fixa'});
         const d=dataDoBanco(r[0],[]);d.tipo=s.tipo||'fixa';d.plano=clone(S.padrao);d.planoIn=clone(PADRAO_IN);
-        if(d.tipo!=='extra'){const ref=S.datas.find(x=>ehFixa(x)&&x.dia>=HOJE&&x.plano.some(q=>ehFixoCat(q.cat)));
+        if(ehFixa(d)){const ref=S.datas.find(x=>ehFixa(x)&&x.dia>=HOJE&&x.plano.some(q=>ehFixoCat(q.cat)));
           S.geral.plano.forEach(g=>{const r=ref&&ref.plano.find(q=>q.cat===g.cat+FIXO_SUF);d.plano.push({cat:g.cat+FIXO_SUF,v:r?r.v:Math.round(g.v/Math.max(1,fixoDatas().length+1)*100)/100,desc:g.desc||''})})}
         S.datas.push(d);S.datas.sort((x,y)=>x.dia<y.dia?-1:x.dia>y.dia?1:0);agPlano(d);
         let aviso='';
@@ -1898,7 +1898,7 @@ function save(){
         toast(/limite_datas_fixas/.test(det)?`Já são ${FIXAS_MAX} datas fixas`:/inauguracao/.test(det)?'Já existe uma inauguração':e.status===409||(e.det&&e.det.code==='23505')?'Já existe um evento nessa data':'Não consegui criar o evento. Tente de novo')
       }finally{S.enviando=false}})();
     return}
-  if(s.mode==='nevento'){if(s.tipo!=='extra'&&fixasN()>=FIXAS_MAX){const v=getD(s.troca);if(v){if(evInfo(v.id).trava.length)v.tipo='extra';else S.datas=S.datas.filter(x=>x.id!==v.id)}}
+  if(s.mode==='nevento'){if(s.tipo==='fixa'&&fixasN()>=FIXAS_MAX){const v=getD(s.troca);if(v){if(evInfo(v.id).trava.length)v.tipo='extra';else S.datas=S.datas.filter(x=>x.id!==v.id)}}
     const d={...mk('d'+(S.nextD++),s.dia,0,'aberta',0,(s.tag||'').trim()),plano:clone(S.padrao),tipo:s.tipo||'fixa'};S.datas.push(d);closeSheet();toast(`Evento criado · ${dayShort(s.dia)}`);render(true);return}
   if(s.mode==='ntarefa'&&REAL){
     if(S.enviando)return;S.enviando=true;const b=$('#save');if(b){b.disabled=true;b.textContent='Delegando...'}
@@ -2038,9 +2038,13 @@ document.addEventListener('click',e=>{
   else if(a==='evtipo'&&adm())openSheetRaw({mode:'evtipo',did:v})
   else if(a==='fixolista')openSheetRaw({mode:'fixolista',did:t.dataset.d})
   else if(a==='evtiposet'&&adm()&&s&&s.mode==='evtipo'){const d=getD(s.did);if(!d||tipoD(d)===v){closeSheet();return}
-    if(v!=='extra'&&tipoD(d)==='extra'&&fixasN()>=FIXAS_MAX){toast(`Já são ${FIXAS_MAX} datas fixas. Mude outra para extra antes.`);return}
+    if(v==='fixa'&&fixasN()>=FIXAS_MAX){toast(`Já são ${FIXAS_MAX} datas fixas. Mude outra para extra antes.`);return}
     if(v==='inauguracao'&&temInaug()){toast('Já existe uma inauguração');return}
-    const aplicar=()=>{d.tipo=v;closeSheet();toast(`${dayShort(d.dia)}: ${TIPO_NOME[v].toLowerCase()}`);render(true)};
+    const aplicar=()=>{d.tipo=v;
+      /* data que passa a ser fixa recebe as linhas de custo fixo, iguais às das outras */
+      if(v==='fixa'){const ref=S.datas.find(x=>x!==d&&ehFixa(x)&&x.dia>=HOJE&&x.plano.some(q=>ehFixoCat(q.cat)));let mudou=false;
+        S.geral.plano.forEach(g=>{const nome=g.cat+FIXO_SUF,r=ref&&ref.plano.find(q=>q.cat===nome);if(r&&!d.plano.some(q=>q.cat===nome)){d.plano.push({cat:nome,v:r.v,desc:r.desc||''});mudou=true}});if(mudou)agPlano(d)}
+      closeSheet();toast(`${dayShort(d.dia)}: ${TIPO_NOME[v].toLowerCase()}`);render(true)};
     if(!REAL)aplicar();else sbRest('PATCH','eventos?id=eq.'+d.id,{tipo:v}).then(aplicar).catch(e=>toast(/limite_datas_fixas/.test(JSON.stringify(e&&e.det||''))?`Já são ${FIXAS_MAX} datas fixas`:'Não consegui mudar o tipo. Tente de novo'))}
   else if(a==='fab'){if(adm()&&S.view==='tarefas')openSheetRaw({mode:'ntarefa',titulo:'',desc:'',resps:S.tf?[S.tf]:[],alvo:'',prazo:addDays(HOJE,3)});else openSheet()}
   else if(a==='sheet'&&t.dataset.aporte&&!adm())toast('Só o administrador registra aportes')
