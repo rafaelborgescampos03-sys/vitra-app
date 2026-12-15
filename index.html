@@ -456,7 +456,6 @@ function sbEntrar(sess,perfil){
   if(sess.user&&sess.user.user_metadata&&sess.user.user_metadata.must_change)setTimeout(()=>openSheetRaw({mode:'pwforce',pf1:'',pf2:''}),350)}
 const DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const DOWL=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-const BASE_OUT=['Obra','Arquitetura','Aluguel','Som e luz','Marketing','Jurídico','Outros'];
 const CATS_IN=['Aporte','Lounges','Patrocínio','Outros'];
 /* lounges da casa: valor, consumação e entradas padrão (podem ser mudados na hora da venda) */
 const LOUNGES={1:{nome:'Johnnie Walker',valor:5000,consumo:4000,entradas:8},
@@ -607,7 +606,11 @@ const pendentes=()=>S.datas.filter(d=>d.status==='aberta'&&d.dia<=HOJE).sort((a,
 const abertas=()=>S.datas.filter(d=>d.status==='aberta').sort((a,b)=>a.dia<b.dia?-1:1);
 const sv=a=>a.reduce((s,x)=>s+x.v,0);
 /* categorias do Caixa = padrão + criadas na hora + tudo que está no painel (Despesas gerais e planejado das datas), para o lançamento ligar com o planejado */
-const catsOut=()=>[...new Set([...S.padrao.map(p=>p.cat),...BASE_OUT,...(S.extraOut||[]),...(S.geral.plano||[]).map(p=>catG(p.cat)),...S.datas.flatMap(d=>(d.plano||[]).map(p=>p.cat)).filter(c=>!ehFixoCat(c)).map(catG)])];
+/* categorias de despesa = só as que aparecem no Painel (despesas gerais e datas); sem lista fixa por fora */
+const catsOut=()=>{const u=[...new Set([S.geral,...S.datas].flatMap(d=>planLinesTot(d).map(x=>x.cat)).concat(S.extraOut||[]))];return u.length?u:[...new Set([...S.padrao.map(p=>catG(p.cat)),'Outros'])]};
+/* no lançamento, com o destino escolhido, mostra só as categorias daquela data (ou das despesas gerais) */
+const catsDoDestino=s=>{const d=['geral','pre','fixo'].includes(s.alvo)?S.geral:s.alvo?getD(s.alvo):null,l=d?planLinesTot(d).map(x=>x.cat):[];
+  if(!l.length)return catsOut();return [...new Set([...l,...(S.extraOut||[]),...(s.cat&&s.cat!=='Aporte'?[s.cat]:[])])]};
 const catsIn=()=>[...new Set([...CATS_IN,...(S.extraIn||[]),...S.datas.flatMap(d=>(d.planoIn||[]).map(p=>p.cat)).filter(c=>c!=='Ingressos'&&c!=='Bar')])];
 /* Jogo dos clientes: fica desligado até o lançamento (aí troca para true e o balão Clientes aparece) */
 const JOGO_ATIVO=false;
@@ -1737,7 +1740,7 @@ function sheetHTML(){
     <div class="lbl">Ligada a qual data? (opcional)</div>${alvoSelect(s,true,'Sem data')}
     <label class="lbl" for="prazo">Prazo</label><input class="txt" type="date" id="prazo" value="${esc(s.prazo)}">
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Delegar</button><button class="ghost" data-act="close">Cancelar</button>`;
-  const t=s.tipo,ped=t==='pedir',out=t!=='in',cats=out?catsOut():catsIn().filter(c=>adm()||c!=='Aporte'),ap=t==='in'&&s.cat==='Aporte';
+  const t=s.tipo,ped=t==='pedir',out=t!=='in',cats=out?catsDoDestino(s):catsIn().filter(c=>adm()||c!=='Aporte'),ap=t==='in'&&s.cat==='Aporte';
   const opts=[['out','Saída'],['in','Entrada']];
   return `<div class="grab"></div>
   ${adm()?`<div class="seg" style="--n:${opts.length}">${opts.map(([k,l])=>`<button data-act="tipo" data-v="${k}" class="${t===k?'on':''}">${l}</button>`).join('')}</div>`:'<h3 class="sh">Pedir pagamento</h3>'}
@@ -2263,7 +2266,7 @@ document.addEventListener('change',e=>{
   if(id==='revlg'){s.lounge=e.target.value;return}
   if(id==='ldlg'){const l=S.lancs.find(q=>q.id===s.lid),g=S.lounges.find(x=>x.id===e.target.value);if(l&&g&&adm()){l.lounge=g.id;toast(`Vinculado ao ${lgName(g)} · ${g.cliente}`);$('#sheet').innerHTML=sheetHTML();render(true)}return}
   if(id==='soc'){s.socio=e.target.value;refreshSave()}
-  else if(id==='alvo'){s.alvo=e.target.value;const lg=S.lounges.find(x=>x.id===s.lounge);if(lg&&lg.did!==s.alvo)s.lounge='';if(s.mode==='mov'&&s.tipo==='in'){$('#sheet').innerHTML=sheetHTML()}else refreshSave()}
+  else if(id==='alvo'){s.alvo=e.target.value;const lg=S.lounges.find(x=>x.id===s.lounge);if(lg&&lg.did!==s.alvo)s.lounge='';if(s.mode==='mov'){$('#sheet').innerHTML=sheetHTML()}else refreshSave()}
   else if(id==='resp'){s.resp=e.target.value;refreshSave()}
   else if(id&&id.startsWith('acomp-')){const f=e.target.files&&e.target.files[0];if(f){{const q=S.lancs.find(z=>z.id===+id.slice(6));q.comp=f.name;q.compUrl=URL.createObjectURL(f);q._path=null}sbAgendar();$('#sheet').innerHTML=sheetHTML();toast('Comprovante anexado')}}
   else if(id==='comp'){const f=e.target.files&&e.target.files[0];s.comp=f?f.name:null;s.compUrl=f?URL.createObjectURL(f):null;
