@@ -554,7 +554,8 @@ S.bebidas=[
  {id:'b7',did:'d7',nome:'Vodka',un:'garrafas',qtd:30,sobrou:null},{id:'b8',did:'d7',nome:'Cerveja long neck',un:'un',qtd:500,sobrou:null},{id:'b9',did:'d7',nome:'Energético',un:'latas',qtd:96,sobrou:null},{id:'b10',did:'d7',nome:'Água',un:'garrafas',qtd:150,sobrou:null},
  {id:'b11',did:'d5',nome:'Vodka',un:'garrafas',qtd:36,sobrou:14},{id:'b12',did:'d5',nome:'Gin',un:'garrafas',qtd:24,sobrou:9},{id:'b13',did:'d5',nome:'Whisky',un:'garrafas',qtd:24,sobrou:6},{id:'b14',did:'d5',nome:'Cerveja long neck',un:'un',qtd:480,sobrou:120},{id:'b15',did:'d5',nome:'Energético',un:'latas',qtd:96,sobrou:30},{id:'b16',did:'d5',nome:'Água',un:'garrafas',qtd:150,sobrou:70}];
 S.contagens={d5:{por:'admin',h:'03:40'}};S.cont=null;
-S.est=REAL?[]:[{id:'e1',nome:'Vodka',unidade:'un',almox:60,estoque:16,minimo:50},{id:'e2',nome:'Energético',unidade:'un',almox:20,estoque:40,minimo:100},{id:'e3',nome:'Água',unidade:'un',almox:200,estoque:80,minimo:80}];S.estMov=[];
+S.est=REAL?[]:[{id:'e1',nome:'Vodka',unidade:'un',estoque:76,porCaixa:6},{id:'e2',nome:'Red Bull',unidade:'un',estoque:150,porCaixa:24},{id:'e3',nome:'Água',unidade:'un',estoque:280,porCaixa:12}];
+S.estMov=REAL?[]:[{item_id:'e2',tipo:'entrada',quantidade:100,caixas:4,soltas:4,feito_nome:'Rafael',evento_id:null,criado_em:HOJE},{item_id:'e1',tipo:'entrada',quantidade:60,caixas:10,soltas:0,feito_nome:'Ana (bar)',evento_id:null,criado_em:addDays(HOJE,-2)},{item_id:'e3',tipo:'entrada',quantidade:200,evento_id:null,feito_nome:'Ana (bar)',criado_em:addDays(HOJE,-2)}];
 Object.entries({d1:350,d2:257,d3:177,d4:140,d5:306,d6:397,d7:380,d8:60,d9:85,d10:40,d11:30,d12:120,d13:20}).forEach(([id,q])=>{const dd=S.datas.find(x=>x.id===id);if(dd){dd.ingQtd=q;if(dd.status!=='fechada'&&id!=='d5')dd.ing=q*70}});
 S.datas.forEach((dd,i)=>{dd.barPed=dd.bar?Math.round(dd.bar/(62+(i*5)%18)):0});
 S.acessosOp=[{id:'a1',nome:'Marcos',email:'marcos.portaria@email.com',user:'Marcos.vitra',baloes:['Lista VIP','Lotação']},{id:'a2',nome:'Juliana',email:'juliana.coord@email.com',user:'Juliana.vitra',baloes:['Lotação']}];
@@ -770,25 +771,39 @@ function startView(){
 const bebStat=did=>({n:S.bebidas.filter(b=>b.did===did).length,done:!!S.contagens[did]});
 function parseBeb(text){const rows=String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>l.split(/[;\t,]/).map(c=>c.trim().replace(/^"|"$/g,'')));const out=[];rows.forEach(r=>{const nome=r[0],q=parseInt(String(r[1]||'').replace(/\D/g,''),10);if(!nome||!(q>0))return;out.push({nome,qtd:q,un:r[2]||'un'})});return out}
 function importBebText(did,text){const it=parseBeb(text);it.forEach(x=>{const ex=S.bebidas.find(b=>b.did===did&&b.nome.toLowerCase()===x.nome.toLowerCase());if(ex){ex.qtd=x.qtd;ex.un=x.un}else S.bebidas.push({id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),did,nome:x.nome,un:x.un,qtd:x.qtd,sobrou:null})});return it.length}
-/* ---- Bebidas: Almoxarifado (estoque geral, lá embaixo) e Estoque (bar, lá em cima) ---- */
+/* ---- Bebidas: um estoque só, com Entrada (o que chega) e Saída (contagem por data) ---- */
 const estNum=v=>{const n=parseInt(String(v==null?'':v).replace(/\D/g,''),10);return isNaN(n)?null:Math.min(100000,n)};
-const estFalta=i=>Math.max(0,i.minimo-i.estoque);
+const estDia=c=>{const t=String(c||'');return t.length>10?new Date(t).toLocaleDateString('en-CA'):t};
 const estItem=id=>S.est.find(x=>x.id===id);
+/* caixas e unidades: porCaixa fica no cadastro da bebida; o estoque é sempre contado em unidades */
+const estCx=(q,pc)=>{if(!(pc>1)||!q)return '';const c=Math.floor(q/pc),u=q-c*pc;return [c?`${c} cx`:'',u?`${u} un`:''].filter(Boolean).join(' + ')};
+const estAchar=nome=>S.est.find(z=>semAcento(z.nome)===semAcento(nome));
+function estForm(s){
+  const i=estAchar(s.nome||''),pc=i&&i.porCaixa?i.porCaixa:estNum(s.pc)||0,cx=estNum(s.cx)||0,un=estNum(s.un)||0;
+  return {i,pc,cx,un,total:cx*pc+un}}
+const estResumo=s=>{const f=estForm(s);return f.cx&&!f.pc?'Diga quantas unidades vêm na caixa':f.total?`Entram ${f.total} unidades${f.cx?` (${f.cx} cx de ${f.pc}${f.un?` + ${f.un} un`:''})`:''}`:'Preencha caixas, unidades ou os dois'};
+/* texto "saiu 34 (1 cx + 10 un)" */
+const estTxt=(q,pc)=>estCx(q,pc)?`${q} (${estCx(q,pc)})`:String(q);
+function estSobrou(id,campo,valor){const c=S.cont;c.cx=c.cx||{};c.un=c.un||{};c[campo][id]=valor;
+  const i=estItem(id),x=estNum(c.cx[id]),u=estNum(c.un[id]),o=$('#sai-'+id);
+  if(x==null&&u==null)delete c.vals[id];else c.vals[id]=(x||0)*(i.porCaixa||0)+(u||0);
+  if(o)o.textContent=c.vals[id]==null?'':` · sobrou ${c.vals[id]} · saiu ${estTxt(i.estoque-c.vals[id],i.porCaixa)}`}
+/* pede "unidades por caixa" ao cadastrar, ou num insumo antigo que ainda não tem */
+const estPedePc=s=>{if(s.novo)return true;const i=estAchar(s.nome||'');return !!i&&!i.porCaixa};
+const estQuem=did=>[...new Set(S.estMov.filter(m=>m.evento_id===did&&m.feito_nome).map(m=>m.feito_nome))].reverse().join(', ');
 const estOrd=()=>[...S.est].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 async function estCarregar(){
   if(!REAL){render(true);return}
-  try{const [it,mv]=await Promise.all([sbRest('GET','estoque_itens?select=*&order=nome'),sbRest('GET','estoque_mov?select=*&tipo=eq.contagem&order=criado_em.desc&limit=1000')]);
+  try{const [it,mv]=await Promise.all([sbRest('GET','estoque_itens?select=*,porCaixa:por_caixa&order=nome'),sbRest('GET','estoque_mov?select=*&tipo=in.(entrada,contagem)&order=criado_em.desc&limit=1000')]);
     S.est=it;S.estMov=mv;S.estErro=false}
   catch(e){S.estErro=true}
   if((S.view==='bebidas'||S.view==='bebdate')&&!S.sheet)render(true)}
 /* cada ação: no app de verdade chama o servidor (que confere a permissão); no protótipo faz na memória */
 function estLocal(fn,a){
-  const mov=(item_id,tipo,quantidade,evento_id,antes)=>S.estMov.unshift({item_id,tipo,quantidade,evento_id:evento_id||null,antes});
-  if(fn==='estoque_entrada'){a.p_itens.forEach(x=>{let i=S.est.find(z=>semAcento(z.nome)===semAcento(x.nome));if(!i){i={id:'e'+Math.random().toString(36).slice(2,8),nome:x.nome,unidade:'un',almox:0,estoque:0,minimo:50};S.est.push(i)}i.almox+=x.qtd});return a.p_itens.length}
-  if(fn==='estoque_repor'){let movido=0,faltou=0;S.est.filter(i=>!a.p_item||i.id===a.p_item).forEach(i=>{const f=estFalta(i),q=Math.min(f,i.almox);i.almox-=q;i.estoque+=q;movido+=q;faltou+=f-q});return {movido,faltou}}
+  const mov=(item_id,tipo,quantidade,evento_id,antes,extra)=>S.estMov.unshift({item_id,tipo,quantidade,evento_id:evento_id||null,antes,criado_em:HOJE,feito_nome:S.role==='admin'?ADMIN_NOME:nomeSoc(meK()),...extra});
+  if(fn==='estoque_entrada'){a.p_itens.forEach(x=>{let i=estAchar(x.nome);if(!i){i={id:'e'+Math.random().toString(36).slice(2,8),nome:x.nome,unidade:'un',estoque:0};S.est.push(i)}if(x.porCaixa&&!i.porCaixa)i.porCaixa=x.porCaixa;i.estoque+=x.qtd;mov(i.id,'entrada',x.qtd,null,undefined,{caixas:x.caixas||0,soltas:x.soltas||0})});return a.p_itens.length}
   if(fn==='estoque_contar'){Object.entries(a.p_sobrou).forEach(([id,v])=>{const i=estItem(id);mov(id,'contagem',i.estoque-v,a.p_evento,i.estoque);i.estoque=v});return 1}
-  if(fn==='estoque_minimos'){Object.entries(a.p_minimos).forEach(([id,v])=>{estItem(id).minimo=v});return 1}
-  if(fn==='estoque_ajustar'){const i=estItem(a.p_item);i.almox=a.p_almox;i.estoque=a.p_estoque}
+  if(fn==='estoque_ajustar'){const i=estItem(a.p_item);i.estoque=a.p_estoque;i.porCaixa=a.p_porcaixa}
   if(fn==='estoque_apagar'){S.est=S.est.filter(i=>i.id!==a.p_item);S.estMov=S.estMov.filter(m=>m.item_id!==a.p_item)}}
 function estAcao(fn,args,depois){
   if(S.estIndo)return;S.estIndo=true;
@@ -796,21 +811,23 @@ function estAcao(fn,args,depois){
   if(!REAL){fim(estLocal(fn,args));return}
   sbRest('POST','rpc/'+fn,args).then(fim).catch(()=>{S.estIndo=false;toast('Não consegui salvar. Confira a conexão e tente de novo');estCarregar()})}
 function bebidasView(){
-  const aba=S.estAba||'estoque',l=estOrd(),a=adm(),falta=l.reduce((x,i)=>x+estFalta(i),0);
+  const aba=S.estAba==='saida'?'saida':'entrada',l=estOrd(),a=adm();
   const volta=`<button class="back" data-act="tab" data-v="oper">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">Bebidas</div>
-  <div class="seg" style="--n:2"><button data-act="estaba" data-v="estoque" class="${aba==='estoque'?'on':''}">Estoque</button><button data-act="estaba" data-v="almox" class="${aba==='almox'?'on':''}">Almoxarifado</button></div>`;
+  <div class="seg" style="--n:2"><button data-act="estaba" data-v="entrada" class="${aba==='entrada'?'on':''}">Entrada</button><button data-act="estaba" data-v="saida" class="${aba==='saida'?'on':''}">Saída</button></div>`;
   if(S.estErro)return volta+'<div class="card sub">Não consegui carregar o estoque. Confira a conexão e abra de novo.</div>';
-  if(aba==='almox')return volta+`<div class="sub">Estoque geral, lá embaixo</div>
-    ${a?`<div style="display:flex;gap:8px"><button class="ghost" style="flex:1" data-act="estadd">Adicionar bebida</button><label class="ghost" style="flex:1;display:grid;place-items:center;cursor:pointer" for="almplan">Importar planilha</label><input type="file" id="almplan" class="vh" accept=".csv,.txt,.xlsx,.xls"></div>
-    <p class="note" style="margin:0">Planilha com duas colunas: bebida e quantidade. O que entrar soma com o que já tem.</p>`:''}
-    ${l.length?`<div class="list">${l.map(i=>`<button class="row" data-act="estdet" data-v="${i.id}"><div class="grow"><div class="t wrap">${esc(i.nome)}</div></div><b class="num ${i.almox?'':'neg-t'}">${i.almox}</b></button>`).join('')}</div>`:'<div class="card sub">Nenhuma bebida no almoxarifado ainda.</div>'}`;
-  const aberto=estAberto(),lista=lgOrder(),show=S.bbmore?lista:lista.slice(0,6),extra=lista.length-6;
-  return volta+`<div class="sub">Bar, lá em cima. Toque no dia.</div>
-    ${a&&l.length?'<button class="ghost" data-act="estmin">Definir mínimos</button>':''}
-    ${!l.length?`<div class="card sub">${a?'Primeiro dê entrada das bebidas no Almoxarifado.':'Nenhuma bebida cadastrada ainda.'}</div>`:''}
+  if(aba==='entrada'){
+    const ent=S.estMov.filter(m=>m.tipo==='entrada'&&estItem(m.item_id)),dias=[...new Set(ent.map(m=>estDia(m.criado_em)))].sort().reverse(),ver=S.estMais?dias:dias.slice(0,5);
+    return volta+`<button class="cta" data-act="estadd">Registrar entrada</button>
+    ${a?'<label class="ghost" style="display:grid;place-items:center;cursor:pointer" for="almplan">Importar planilha</label><input type="file" id="almplan" class="vh" accept=".csv,.txt,.xlsx,.xls">':''}
+    <div class="lbl">No estoque</div>
+    ${l.length?`<div class="list">${l.map(i=>`<button class="row" data-act="estdet" data-v="${i.id}"><div class="grow"><div class="t wrap">${esc(i.nome)}</div><div class="s num">${i.porCaixa?`caixa com ${i.porCaixa}${estCx(i.estoque,i.porCaixa)?' · '+estCx(i.estoque,i.porCaixa):''}`:'sem unidades por caixa'}</div></div><b class="num ${i.estoque?'':'neg-t'}">${i.estoque}</b></button>`).join('')}</div>`:'<div class="card sub">Nenhuma bebida ainda. Toque em Registrar entrada.</div>'}
+    ${dias.length?`<div class="lbl">Entradas</div>${ver.map(d=>`<div class="s" style="color:var(--muted)">${dayLong(d)}</div><div class="list">${ent.filter(m=>estDia(m.criado_em)===d).map(m=>`<div class="row" style="min-height:46px"><div class="grow"><div class="t wrap">${esc(estItem(m.item_id).nome)}</div><div class="s num">${[m.caixas?`${m.caixas} cx${m.soltas?` + ${m.soltas} un`:''}`:'',m.feito_nome?`por ${esc(m.feito_nome)}`:''].filter(Boolean).join(' · ')}</div></div><b class="num pos-t">+${m.quantidade}</b></div>`).join('')}</div>`).join('')}${dias.length>5?moreBtn('estmais',S.estMais,dias.length-5):''}`:''}`}
+  const lista=lgOrder(),show=S.bbmore?lista:lista.slice(0,6),extra=lista.length-6;
+  return volta+`<div class="sub">Toque no dia e coloque o que sobrou.</div>
+    ${!l.length?'<div class="card sub">Primeiro registre uma entrada.</div>':''}
     <div class="list">${show.map(d=>{const n=estNoite(d.id),[,m,day]=d.dia.split('-');
-      const pill=n?`<span class="pill pos num">Saíram ${Object.values(n).reduce((x,y)=>x+y.saiu,0)}</span>`:aberto&&aberto.id===d.id?(falta?`<span class="pill warn num">Falta ${falta}</span>`:'<span class="pill pos">Pronto</span>'):'';
-      return `<button class="row${d.status==='fechada'?' done':''}" data-act="bebdate" data-v="${d.id}"><div class="dt"><b>${day}</b><span>${DOW[dObj(d.dia).getDay()]}</span></div><div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}</div></div>${pill}</button>`}).join('')}</div>
+      const pill=n?`<span class="pill pos num">Saíram ${Object.values(n).reduce((x,y)=>x+y.saiu,0)}</span>`:'';
+      return `<button class="row${d.status==='fechada'?' done':''}" data-act="bebdate" data-v="${d.id}"><div class="dt"><b>${day}</b><span>${DOW[dObj(d.dia).getDay()]}</span></div><div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}</div>${n&&estQuem(d.id)?`<div class="s">por ${esc(estQuem(d.id))}</div>`:''}</div>${pill}</button>`}).join('')}</div>
     ${extra>0?moreBtn('bbmore',S.bbmore,extra):''}`;
 }
 /* o que aconteceu numa noite já contada: com quanto começou, quanto saiu e quanto sobrou de cada bebida */
@@ -819,79 +836,79 @@ function estNoite(did){
   const n={};for(let k=ms.length-1;k>=0;k--){const m=ms[k],x=n[m.item_id]||(n[m.item_id]={ini:m.antes,saiu:0,sobrou:null});   /* a lista vem da mais nova para a mais antiga */
     x.saiu+=m.quantidade;x.sobrou=m.antes==null?null:m.antes-m.quantidade}
   return n}
-/* o dia em que se repõe e conta agora: a festa de ontem ou de hoje ainda sem contagem; senão, a próxima */
-function estAberto(){
-  const ds=[...S.datas].sort((x,y)=>x.dia<y.dia?-1:1),contadas=ds.filter(d=>estNoite(d.id)),ult=contadas.length?contadas[contadas.length-1].dia:'';
-  const livres=ds.filter(d=>d.dia>ult&&!estNoite(d.id));
-  return livres.find(d=>d.dia>=addDays(HOJE,-1))||null}
+/* dá para contar: noite ainda sem contagem, depois da última contada e que já chegou (no protótipo, qualquer data) */
+function estPode(d){
+  const ult=S.datas.filter(x=>estNoite(x.id)).map(x=>x.dia).sort().pop()||'';
+  return !estNoite(d.id)&&d.dia>ult&&(!REAL||d.dia<=HOJE)}
 function bebDateView(){
-  const d=getD(S.ctx),l=estOrd(),a=adm(),n=estNoite(d.id),ab=estAberto(),aberto=!!ab&&ab.id===d.id;
+  const d=getD(S.ctx),l=estOrd(),n=estNoite(d.id);
   const topo=`<button class="back" data-act="tab" data-v="bebidas">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">${dayLong(d.dia)}</div>${d.tag?`<div class="sub" style="margin-top:-6px">${esc(d.tag)}</div>`:''}`;
-  const card=(t,v,c)=>`<div class="card"><div class="s" style="color:var(--muted);font-size:13px">${t}</div><b class="num ${c||''}">${v}</b></div>`;
-  const nome=(i,dir)=>`<button data-act="estdet" data-v="${i.id}" style="display:flex;justify-content:space-between;gap:8px;width:100%;background:none;border:0;padding:0;text-align:left"><span class="t">${esc(i.nome)}</span>${dir}</button>`;
-  if(n){const vs=l.filter(i=>n[i.id]),saiu=vs.reduce((x,i)=>x+n[i.id].saiu,0),repor=vs.reduce((x,i)=>x+(n[i.id].sobrou==null?0:Math.max(0,i.minimo-n[i.id].sobrou)),0);
-    const ultima=[...S.datas].filter(x=>estNoite(x.id)).sort((x,y)=>x.dia<y.dia?1:-1)[0];
-    const podeRefazer=ultima.id===d.id&&vs.every(i=>n[i.id].sobrou===i.estoque);   /* só enquanto ninguém repôs nada depois */
-    return topo+card('Depois desta noite',`Saíram ${saiu} · repor ${repor} no próximo dia`)+`<div class="list">${vs.map(i=>{const x=n[i.id],f=x.sobrou==null?null:Math.max(0,i.minimo-x.sobrou);
-      return `<div class="row plan">${nome(i,`<b class="num">saiu ${x.saiu}</b>`)}<div class="s num">${x.ini==null?'':`começou com ${x.ini} · sobrou ${x.sobrou} · `}mínimo ${i.minimo}${f?` · <span class="neg-t">repor ${f}</span>`:''}</div></div>`}).join('')}</div>
+  if(n){const vs=l.filter(i=>n[i.id]),saiu=vs.reduce((x,i)=>x+n[i.id].saiu,0);
+    const ultima=S.datas.filter(x=>estNoite(x.id)).sort((x,y)=>x.dia<y.dia?1:-1)[0];
+    const podeRefazer=ultima.id===d.id&&vs.every(i=>n[i.id].sobrou===i.estoque);   /* só enquanto nada mudou no estoque */
+    return topo+`<div class="card"><div class="s" style="color:var(--muted);font-size:13px">Saíram nesta noite</div><b class="num">${saiu}</b>${estQuem(d.id)?`<div class="s" style="color:var(--muted);font-size:13px">Contado por ${esc(estQuem(d.id))}</div>`:''}</div>
+      <div class="list">${vs.map(i=>{const x=n[i.id];return `<div class="row"><div class="grow"><div class="t wrap">${esc(i.nome)}</div><div class="s num">${x.ini==null?'':`tinha ${x.ini} · sobrou ${estTxt(x.sobrou,i.porCaixa)}`}</div>${estCx(x.saiu,i.porCaixa)?`<div class="s num">saíram ${estCx(x.saiu,i.porCaixa)}</div>`:''}</div><b class="num">saiu ${x.saiu}</b></div>`}).join('')}</div>
       ${podeRefazer?'<button class="ghost" data-act="estcontar">Corrigir contagem</button>':''}`}
-  if(!aberto)return topo+`<div class="card sub">${ab&&d.dia>ab.dia?`A reposição deste dia abre depois da contagem de ${dayShort(ab.dia)}.`:'Essa noite não teve contagem.'}</div>`
-    +(ab&&d.dia>ab.dia?`<div class="list">${l.map(i=>`<div class="row"><div class="grow"><div class="t wrap">${esc(i.nome)}</div></div><span class="s num">mínimo ${i.minimo}</span></div>`).join('')}</div>`:'');
-  const falta=l.reduce((x,i)=>x+estFalta(i),0);
-  return topo+card('Para começar a noite',falta?`Faltam ${falta} para repor`:'Bar completo',falta?'neg-t':'pos-t')+`
-    ${falta?'<button class="cta" data-act="estrepor" data-v="">Repor tudo</button>':''}
-    <div class="list">${l.map(i=>{const f=estFalta(i),pc=i.minimo?Math.min(100,i.estoque/i.minimo*100):100;
-      return `<div class="row plan">${nome(i,f?`<span class="pill warn num">Falta ${f}</span>`:'<span class="pill pos">Completo</span>')}<div class="bar sm"><i style="width:${pc}%"></i></div><div class="s num">mínimo ${i.minimo} · no bar ${i.estoque} · almoxarifado ${i.almox}</div>${f?(i.almox?`<button class="cut" data-act="estrepor" data-v="${i.id}" style="margin-top:8px;min-height:40px">Repor ${Math.min(f,i.almox)}</button>`:'<div class="s neg-t" style="margin-top:6px">Sem no almoxarifado</div>'):''}</div>`}).join('')}</div>
-    ${l.length?(d.dia<=HOJE?'<button class="cta" data-act="estcontar">Contar o que sobrou</button>':'<p class="note">A contagem abre no dia da festa.</p>'):''}`;
+  if(!estPode(d))return topo+`<div class="card sub">${d.dia>HOJE?'A contagem abre no dia da festa.':'Essa noite não teve contagem.'}</div>`;
+  if(!l.length)return topo+'<div class="card sub">Primeiro registre uma entrada.</div>';
+  return topo+`<div class="list">${l.map(i=>`<div class="row" style="min-height:46px"><div class="grow"><div class="t wrap">${esc(i.nome)}</div></div><span class="s num">no estoque ${estTxt(i.estoque,i.porCaixa)}</span></div>`).join('')}</div>
+    <button class="cta" data-act="estcontar">Fazer contagem</button>`;
 }
 function bebCountView(){
   const l=estOrd(),c=S.cont||{vals:{},did:S.ctx},d=getD(c.did);
-  return `<button class="back" data-act="estvolta">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">Contagem</div><div class="sub" style="margin-top:-6px">${dayLong(d.dia)} · quanto sobrou no bar. O que ficar em branco não muda.</div>
-  <div class="list">${l.map(i=>`<div class="row" style="gap:10px"><div class="grow"><div class="t wrap">${esc(i.nome)}</div><div class="s num">tinha ${i.estoque}<span id="sai-${i.id}">${c.vals[i.id]!=null?' · saiu '+(i.estoque-c.vals[i.id]):''}</span></div></div><input class="txt num" id="ec-${i.id}" inputmode="numeric" placeholder="sobrou" aria-label="Sobrou de ${esc(i.nome)}" value="${c.vals[i.id]!=null?c.vals[i.id]:''}" style="width:96px;text-align:center"></div>`).join('')}</div>
-  <button class="cta" data-act="estfim">Finalizar contagem</button>`;
+  return `<button class="back" data-act="estvolta">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">O que sobrou</div><div class="sub" style="margin-top:-6px">${dayLong(d.dia)} · o que ficar em branco não muda.</div>
+  <div class="list">${l.map(i=>{const v=c.vals[i.id],campo=(pre,k,rot)=>`<div style="flex:1;min-width:0"><label class="lbl" for="${pre}-${i.id}">${rot}</label><input class="txt num" id="${pre}-${i.id}" style="width:100%;text-align:center" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${rot} de ${esc(i.nome)}" value="${esc((c[k]||{})[i.id]||'')}"></div>`;
+    return `<div class="row plan"><span class="t">${esc(i.nome)}</span><div class="s num">tinha ${estTxt(i.estoque,i.porCaixa)}<span id="sai-${i.id}">${v!=null?` · sobrou ${v} · saiu ${estTxt(i.estoque-v,i.porCaixa)}`:''}</span></div>
+    <div style="display:flex;gap:8px;margin-top:8px">${i.porCaixa?campo('ecx','cx',`Caixas de ${i.porCaixa}`):''}${campo('ec','un','Unidades')}</div></div>`}).join('')}</div>
+  <button class="cta" data-act="estfim">Salvar</button>`;
 }
 function estSheet(s){
   const fechar='<button class="ghost" data-act="close">Cancelar</button>';
-  if(s.mode==='estadd')return `<div class="grab"></div><h3 class="sh">Entrada no almoxarifado</h3>
-    <input class="txt" id="est-nome" list="estnomes" placeholder="Nome da bebida" aria-label="Nome da bebida" autocomplete="off" value="${esc(s.nome||'')}"><datalist id="estnomes">${estOrd().map(i=>`<option value="${esc(i.nome)}">`).join('')}</datalist>
-    <input class="txt" id="est-qtd" inputmode="numeric" placeholder="Quantidade (garrafas ou latas)" aria-label="Quantidade" autocomplete="off" value="${esc(s.qtd||'')}">
-    <button class="cta" data-act="estaddok">Adicionar</button>${fechar}`;
-  if(s.mode==='estmin')return `<div class="grab"></div><h3 class="sh">Mínimo no bar</h3><p class="note">Quanto cada bebida precisa ter lá em cima.</p>
-    <div class="list">${estOrd().map(i=>`<div class="row" style="gap:10px"><div class="grow"><div class="t wrap">${esc(i.nome)}</div></div><input class="txt num" id="em-${i.id}" inputmode="numeric" aria-label="Mínimo de ${esc(i.nome)}" value="${s.vals[i.id]}" style="width:90px;text-align:center"></div>`).join('')}</div>
-    <button class="cta" data-act="estminok">Salvar mínimos</button>${fechar}`;
+  if(s.mode==='estadd')return `<div class="grab"></div><h3 class="sh">Registrar entrada</h3>
+    ${S.est.length?`<div class="seg" style="--n:2"><button data-act="esttipo" data-v="tem" class="${s.novo?'':'on'}">Já cadastrado</button><button data-act="esttipo" data-v="novo" class="${s.novo?'on':''}">Cadastrar insumo</button></div>`:''}
+    ${s.novo?`<label class="lbl" for="est-nome">Nome do insumo</label><input class="txt" id="est-nome" placeholder="Ex.: Red Bull Tropical" autocomplete="off" value="${esc(s.nome||'')}">`
+      :`<label class="lbl" for="est-nome">Insumo</label><select class="txt" id="est-nome"><option value="">Escolha na lista</option>${estOrd().map(i=>`<option value="${esc(i.nome)}"${s.nome===i.nome?' selected':''}>${esc(i.nome)}</option>`).join('')}</select>`}
+    <div id="est-pcbox"${estPedePc(s)?'':' hidden'}><label class="lbl" for="est-pc">Unidades por caixa</label><input class="txt num" id="est-pc" inputmode="numeric" placeholder="Ex.: 24" autocomplete="off" value="${esc(s.pc||'')}"></div>
+    <div style="display:flex;gap:8px"><div style="flex:1;min-width:0"><label class="lbl" for="est-cx">Caixas</label><input class="txt num" id="est-cx" style="width:100%" inputmode="numeric" placeholder="0" autocomplete="off" value="${esc(s.cx||'')}"></div>
+    <div style="flex:1;min-width:0"><label class="lbl" for="est-un">Unidades soltas</label><input class="txt num" id="est-un" style="width:100%" inputmode="numeric" placeholder="0" autocomplete="off" value="${esc(s.un||'')}"></div></div>
+    <p class="note" id="est-resumo">${estResumo(s)}</p>
+    <button class="cta" data-act="estaddok">Salvar entrada</button>${fechar}`;
   const i=estItem(s.id);
   if(!i)return '<div class="grab"></div><p class="note">Item removido.</p><button class="ghost" data-act="close">Fechar</button>';
-  const linha=(k,v)=>`<div class="row" style="min-height:46px"><span class="s">${k}</span><b class="num" style="margin-left:auto">${v}</b></div>`;
-  if(!adm())return `<div class="grab"></div><h3 class="sh">${esc(i.nome)}</h3><div class="list">${linha('No bar',i.estoque)}${linha('Mínimo',i.minimo)}${linha('No almoxarifado',i.almox)}</div><button class="ghost" data-act="close">Fechar</button>`;
+  if(!adm())return `<div class="grab"></div><h3 class="sh">${esc(i.nome)}</h3><div class="list"><div class="row" style="min-height:46px"><span class="s">No estoque</span><b class="num" style="margin-left:auto">${i.estoque}</b></div></div><button class="ghost" data-act="close">Fechar</button>`;
   return `<div class="grab"></div><h3 class="sh">${esc(i.nome)}</h3>
-    <label class="lbl" for="est-almox">No almoxarifado</label><input class="txt num" id="est-almox" inputmode="numeric" value="${esc(s.almox)}">
-    <label class="lbl" for="est-bar">No bar</label><input class="txt num" id="est-bar" inputmode="numeric" value="${esc(s.bar)}">
-    <p class="note">Use só para corrigir um número errado. Para compra nova, use Adicionar bebida.</p>
+    <label class="lbl" for="est-bar">No estoque (unidades)</label><input class="txt num" id="est-bar" inputmode="numeric" value="${esc(s.bar)}">
+    <label class="lbl" for="est-pc">Unidades por caixa</label><input class="txt num" id="est-pc" inputmode="numeric" placeholder="Ex.: 24" value="${esc(s.pc||'')}">
+    <p class="note">Use só para corrigir um número errado. Para mercadoria que chegou, use Registrar entrada.</p>
     <button class="cta" data-act="estajok">Salvar correção</button>
-    ${s.confirmDel?`<p class="note">Apagar ${esc(i.nome)}? O histórico de saídas dela some junto.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="estdelok">Sim, apagar</button>`:'<button class="ghost" style="color:var(--neg)" data-act="estdel">Apagar bebida</button>'}${fechar}`;
+    ${s.confirmDel?`<p class="note">Apagar ${esc(i.nome)}? O histórico dela some junto.</p><button class="cta" style="background:var(--neg);color:#2a0a10" data-act="estdelok">Sim, apagar</button>`:'<button class="ghost" style="color:var(--neg)" data-act="estdel">Apagar bebida</button>'}${fechar}`;
 }
 function estImportar(f){
   const enviar=text=>{const it=parseBeb(text).map(x=>({nome:x.nome,qtd:x.qtd}));if(!it.length){toast('Não encontrei itens. Use duas colunas: bebida e quantidade');return}
-    estAcao('estoque_entrada',{p_itens:it},()=>toast(`${it.length} ${it.length>1?'bebidas entraram':'bebida entrou'} no almoxarifado`))};
+    estAcao('estoque_entrada',{p_itens:it},()=>toast(`${it.length} ${it.length>1?'bebidas entraram':'bebida entrou'} no estoque`))};
   if(/\.xlsx?$/i.test(f.name)){const run=()=>f.arrayBuffer().then(b=>{const wb=XLSX.read(b,{type:'array'});enviar(XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]))}).catch(()=>toast('Não consegui ler o Excel. Salve como CSV e tente de novo'));
     if(window.XLSX)run();else{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=run;sc.onerror=()=>toast('Não consegui ler o Excel. Salve como CSV e tente de novo');document.head.appendChild(sc)}}
   else{const r=new FileReader();r.onload=()=>enviar(r.result);r.readAsText(f)}}
 function estClique(a,v){
   const s=S.sheet;
   if(a==='estaba'){S.estAba=v;render(true)}
-  else if(a==='estrepor')estAcao('estoque_repor',{p_item:v||null},r=>toast(r.movido?`Repostas ${r.movido} unidades${r.faltou?` · faltaram ${r.faltou} no almoxarifado`:''}`:'Não há no almoxarifado para repor'))
+  else if(a==='estmais'){S.estMais=!S.estMais;render(true)}
   else if(a==='estcontar'){S.cont={vals:{},did:S.ctx};go('bebcount')}
   else if(a==='estvolta'){S.cont=null;go('bebdate',S.ctx)}
   else if(a==='estfim'){const vals=S.cont.vals,n=Object.keys(vals).length;if(!n){toast('Preencha quanto sobrou de pelo menos uma bebida');return}
+    const mais=S.est.find(i=>vals[i.id]>i.estoque);if(mais){toast(`${mais.nome}: sobrou mais do que tinha. Registre a entrada antes`);return}
     const falta=S.est.length-n;
     estAcao('estoque_contar',{p_evento:S.cont.did,p_sobrou:vals},()=>{S.cont=null;toast(`Contagem salva${falta?` · ${falta} sem contar`:''}`);go('bebdate',S.ctx)})}
-  else if(a==='estadd'&&adm())openSheetRaw({mode:'estadd',nome:'',qtd:''})
-  else if(a==='estaddok'&&adm()){const nome=(s.nome||'').trim(),qtd=estNum(s.qtd);if(!nome||!qtd){toast('Escreva o nome e a quantidade');return}
-    estAcao('estoque_entrada',{p_itens:[{nome,qtd}]},()=>{closeSheet();toast(`Entraram ${qtd} de ${nome}`)})}
-  else if(a==='estmin'&&adm()){const vals={};S.est.forEach(i=>{vals[i.id]=i.minimo});openSheetRaw({mode:'estmin',vals})}
-  else if(a==='estminok'&&adm()){const p={};Object.entries(s.vals).forEach(([id,q])=>{const n=estNum(q);if(n!=null)p[id]=n});estAcao('estoque_minimos',{p_minimos:p},()=>{closeSheet();toast('Mínimos salvos')})}
-  else if(a==='estdet'){const i=estItem(v);openSheetRaw({mode:'estdet',id:v,almox:String(i.almox),bar:String(i.estoque)})}
-  else if(a==='estajok'&&adm()){const x=estNum(s.almox),y=estNum(s.bar);if(x==null||y==null){toast('Preencha os dois números');return}estAcao('estoque_ajustar',{p_item:s.id,p_almox:x,p_estoque:y},()=>{closeSheet();toast('Quantidade corrigida')})}
+  else if(a==='estadd')openSheetRaw({mode:'estadd',novo:!S.est.length,nome:'',pc:'',cx:'',un:''})
+  else if(a==='esttipo'){s.novo=v==='novo';s.nome='';s.pc='';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='estaddok'){const nome=(s.nome||'').trim(),f=estForm(s);
+    if(!nome){toast(s.novo?'Escreva o nome do insumo':'Escolha o insumo na lista');return}
+    if(s.novo&&f.i){toast(`${f.i.nome} já está cadastrado. Use "Já cadastrado"`);return}
+    if(estPedePc(s)&&!estNum(s.pc)){toast('Coloque quantas unidades vêm na caixa');return}
+    if(!f.total){toast('Coloque quantas caixas ou unidades entraram');return}
+    estAcao('estoque_entrada',{p_itens:[{nome,qtd:f.total,porCaixa:f.pc,caixas:f.cx,soltas:f.un}]},()=>{closeSheet();toast(`Entraram ${f.total} de ${nome}`)})}
+  else if(a==='estdet'){const i=estItem(v);openSheetRaw({mode:'estdet',id:v,bar:String(i.estoque),pc:i.porCaixa?String(i.porCaixa):''})}
+  else if(a==='estajok'&&adm()){const y=estNum(s.bar);if(y==null){toast('Preencha a quantidade');return}estAcao('estoque_ajustar',{p_item:s.id,p_estoque:y,p_porcaixa:estNum(s.pc)||null},()=>{closeSheet();toast('Quantidade corrigida')})}
   else if(a==='estdel'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='estdelok'&&adm())estAcao('estoque_apagar',{p_item:s.id},()=>{closeSheet();toast('Bebida apagada')})
   }
@@ -1602,7 +1619,7 @@ function tdetSheet(s){
 }
 function sheetHTML(){
   const s=S.sheet;
-  if(/^est(add|min|det)$/.test(s.mode))return estSheet(s);
+  if(/^est(add|det)$/.test(s.mode))return estSheet(s);
   if(s.mode==='cadforce'){const c=(k,rotulo,extra)=>`<label class="lbl" for="cd-${k}">${rotulo}</label><input class="txt" id="cd-${k}" value="${esc(s[k]||'')}" autocomplete="off" ${extra}>`;
     return `<div class="grab"></div><h3 class="sh">Complete seu cadastro</h3><p class="note">Só você e o administrador veem esses dados.</p>
     ${c('full','Nome completo','autocapitalize="words"')}${c('nasc','Data de nascimento','type="date"')}${c('cpf','CPF','inputmode="numeric"')}${c('tel','Telefone com DDD','type="tel" inputmode="tel"')}${c('pix','Chave Pix','autocapitalize="none" autocorrect="off"')}
@@ -2189,7 +2206,7 @@ document.addEventListener('click',e=>{
   else if(a==='preq'&&!adm()){const d=getD(s.did),ein=s.kind==='in',ln=(ein?d.planoIn:d.plano).find(x=>x.cat===s.cat),cur=ln?ln.v:0;openSheetRaw({mode:'preq',did:s.did,cat:s.cat,kind:s.kind,de:cur,valor:String(cur),motivo:''})}
   else if(a==='pstat')openSheetRaw({mode:'pstat',k:v})
   else if(a==='pstatopen'){closeSheet();S.tab='datas';go('date',v)}
-  else if(a==='opitem'){S.tab='oper';if(v==='Bebidas'){S.estAba='estoque';go('bebidas');estCarregar();return}if(v==='Lounges'){S.lgmore=false;go('lounges')}else if(v==='Lista VIP'){S.vpmore=false;go('vips')}else if(v==='Lotação'){S.ltmore=false;go('lota')}else if(v==='Clientes'){S.cliRes=null;go('clientes')}else if(v==='Contatos'&&adm()){S.ctq='';ctCarregar();go('contatos')}else go('opitem',v)}
+  else if(a==='opitem'){S.tab='oper';if(v==='Bebidas'){S.estAba='entrada';go('bebidas');estCarregar();return}if(v==='Lounges'){S.lgmore=false;go('lounges')}else if(v==='Lista VIP'){S.vpmore=false;go('vips')}else if(v==='Lotação'){S.ltmore=false;go('lota')}else if(v==='Clientes'){S.cliRes=null;go('clientes')}else if(v==='Contatos'&&adm()){S.ctq='';ctCarregar();go('contatos')}else go('opitem',v)}
   else if(a==='cliscan')cliScan();
   else if(a==='cliok'){const i=$('#clicod');cliProcessar(i?i.value:'')}
   else if(a==='clinovo'){S.cliRes=null;render(true)}
@@ -2316,9 +2333,11 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const id=e.target.id,s=S.sheet;
-  if(id.startsWith('ec-')&&S.cont){const k=id.slice(3),i=estItem(k),n=estNum(e.target.value),o=$('#sai-'+k);if(n==null)delete S.cont.vals[k];else S.cont.vals[k]=n;if(o)o.textContent=n==null?'':' · saiu '+(i.estoque-n);return}
+  if(id.startsWith('ec-')&&S.cont){estSobrou(id.slice(3),'un',e.target.value);return}
+  if(id.startsWith('ecx-')&&S.cont){estSobrou(id.slice(4),'cx',e.target.value);return}
   if(id.startsWith('em-')&&s){s.vals[id.slice(3)]=e.target.value;return}
-  if(s&&/^est-(nome|qtd|almox|bar)$/.test(id)){s[id.slice(4)]=e.target.value;return}
+  if(s&&/^est-(nome|bar|pc|cx|un)$/.test(id)){s[id.slice(4)]=e.target.value;
+    if(s.mode==='estadd'){const r=$('#est-resumo'),b=$('#est-pcbox'),f=estForm(s);if(r)r.textContent=estResumo(s);if(b)b.hidden=!estPedePc(s)}return}
   if(e.target.classList.contains('tpl')){S.padrao[+e.target.dataset.i].v=parseVal(e.target.value);agPadrao();$('#tpltotal').textContent=brl(sv(S.padrao));return}
   if(id==='ctq'){S.ctq=e.target.value;$('#ctlista').innerHTML=ctLinhas();return}
   if(id==='vipq'){S.vipq=e.target.value;vipFiltrar();return}
