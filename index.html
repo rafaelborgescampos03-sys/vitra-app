@@ -939,8 +939,8 @@ function vipNomes(txt){
   return out}
 function vipColaInfo(s){
   const nomes=vipNomes(s.texto),ja=new Set(S.vips.filter(v=>v.did===s.did).map(v=>semAcento(v.nome))),novos=nomes.filter(n=>!ja.has(semAcento(n)));
-  const rest=lotaStat(s.did).rest,entram=novos.slice(0,rest);
-  const txt=!nomes.length?'Cole a lista acima, um nome por linha.':`${entram.length} ${entram.length===1?'nome vai entrar':'nomes vão entrar'}`+(nomes.length-novos.length?` · ${nomes.length-novos.length} já estavam na lista`:'')+(novos.length>entram.length?` · ${novos.length-entram.length} ficam de fora (lotação)`:'');
+  const entram=novos;
+  const txt=!nomes.length?'Cole a lista acima, um nome por linha.':`${entram.length} ${entram.length===1?'nome vai entrar':'nomes vão entrar'}`+(nomes.length-novos.length?` · ${nomes.length-novos.length} já estavam na lista`:'');
   return {entram,txt}}
 function vipTextoLista(did){
   const d=getD(did),l=S.vips.filter(v=>v.did===did).sort((x,y)=>x.nome.localeCompare(y.nome,'pt-BR'));
@@ -959,7 +959,7 @@ const cpfFmt=v=>{const d=String(v||'').replace(/\D/g,'').slice(0,11);return d.re
 const vipStat=did=>{const l=S.vips.filter(v=>v.did===did);return {n:l.length,e:l.filter(v=>v.entrou).length}};
 const LOTA_MAX=400,PDF_LISTA_VIP=false;
 const tmTxt=(v,q)=>q>0?brl(Math.round(v/q*100)/100):'—';
-const lotaStat=did=>{const b=(getD(did)||{}).ingQtd||0,v=S.vips.filter(x=>x.did===did).length,t=b+v;return {b,v,t,cheia:t>=LOTA_MAX,rest:Math.max(0,LOTA_MAX-t),pct:Math.min(100,Math.round(t/LOTA_MAX*100))}};
+const lotaStat=did=>{const b=(getD(did)||{}).ingQtd||0,v=S.vips.filter(x=>x.did===did&&x.entrou).length,t=b+v;return {b,v,t,cheia:t>=LOTA_MAX,rest:Math.max(0,LOTA_MAX-t),pct:Math.min(100,Math.round(t/LOTA_MAX*100))}};
 const isoBR=iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4);
 function lotaView(){
   const all=lgOrder(),show=S.ltmore?all:all.slice(0,5),extra=all.length-5;
@@ -973,9 +973,9 @@ function lotaDateView(){
   return `<button class="back" data-act="tab" data-v="lota">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag):'Lotação máxima: '+LOTA_MAX}</div></div>${t.cheia?'<span class="pill neg" style="display:inline-flex;align-items:center;gap:6px">'+ico('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>').replace('width="20" height="20"','width="15" height="15"')+'Lotado</span>':''}</div>
   <div style="display:flex;justify-content:center;padding:6px 0"><div style="position:relative;width:170px;height:170px"><svg viewBox="0 0 130 130" width="170" height="170"><circle cx="65" cy="65" r="54" fill="none" stroke="var(--surface2)" stroke-width="12"/><circle cx="65" cy="65" r="54" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off}" transform="rotate(-90 65 65)"/></svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b class="num" style="font:600 38px/1 var(--font-display)">${t.t}</b><span class="s" style="color:var(--muted);font-size:13px">de ${LOTA_MAX}</span></div></div></div>
-  <div class="card" style="display:flex;justify-content:space-between;gap:8px"><div><div class="s" style="color:var(--muted);font-size:13px">Ingressos · Meu Bilhete</div><b class="num">${t.b}</b></div><div style="text-align:right"><div class="s" style="color:var(--muted);font-size:13px">Lista VIP</div><b class="num">${t.v}</b></div></div>
+  <div class="card" style="display:flex;justify-content:space-between;gap:8px"><div><div class="s" style="color:var(--muted);font-size:13px">Ingressos · Meu Bilhete</div><b class="num">${t.b}</b></div><div style="text-align:right"><div class="s" style="color:var(--muted);font-size:13px">Lista VIP · entraram</div><b class="num">${t.v}</b></div></div>
   ${adm()?`<div class="lbl">Ingressos vendidos (até a integração com o Meu Bilhete, você informa aqui)</div><input class="txt" id="ingq" inputmode="numeric" value="${d.ingQtd||''}" placeholder="0" aria-label="Ingressos vendidos" autocomplete="off">`:''}
-  ${t.cheia?'<div class="card alert"><div><b>Lotação máxima atingida.</b> Lista VIP e vendas de ingresso travadas.</div></div>':`<div class="card sub">Restam <b class="num">${t.rest}</b> ${t.rest===1?'vaga':'vagas'}</div>`}
+  ${t.cheia?'<div class="card alert"><div><b>Lotação máxima atingida.</b> A casa chegou no limite de pessoas.</div></div>':`<div class="card sub">Restam <b class="num">${t.rest}</b> ${t.rest===1?'vaga':'vagas'}</div>`}
   <button class="cta" data-act="lotapdf">Exportar PDF</button>
 `;
 }
@@ -1013,14 +1013,14 @@ function lotaPdf(did,opt){
   /* página 1 */
   let p=pdfPage();frame(p,1);
   const bc=t.cheia?'#C8344F':t.pct>=90?'#B7791F':'#1F8A63',fc=t.cheia?'#C8344F':'#2AA9B4';
-  p.rect(36,104,770,40,bc);p.text(421,130,t.cheia?'LOTAÇÃO MÁXIMA ATINGIDA · lista VIP e vendas travadas':`Dentro do limite · restam ${t.rest} ${t.rest===1?'vaga':'vagas'}`,14,true,'#FFFFFF',{align:'center'});
+  p.rect(36,104,770,40,bc);p.text(421,130,t.cheia?'LOTAÇÃO MÁXIMA ATINGIDA':`Dentro do limite · restam ${t.rest} ${t.rest===1?'vaga':'vagas'}`,14,true,'#FFFFFF',{align:'center'});
   p.text(421,196,'TOTAL NA CASA',10,true,'#6B6180',{align:'center',tc:2});
   p.text(421,268,String(t.t),72,true,'#1A1522',{align:'center'});
   p.text(421,296,`de ${LOTA_MAX} pessoas · ${t.pct}% da capacidade`,12,false,'#6B6180',{align:'center'});
   p.rect(36,320,770,14,'#E6E2EE');p.rect(36,320,Math.max(2,770*t.pct/100),14,fc);
   p.text(36,350,'0',8,false,'#6B6180');p.text(806,350,String(LOTA_MAX),8,false,'#6B6180',{align:'right'});
   const box=(x,lab,val,sub)=>{p.rect(x,392,377,108,'#F6F4FA','#DDD8E6');p.text(x+22,420,lab,9,true,'#6B6180',{tc:1.2});p.text(x+22,466,String(val),40,true,'#1A1522');p.text(x+22,486,sub,10,false,'#6B6180')};
-  box(36,'INGRESSOS VENDIDOS',t.b,'Meu Bilhete');box(429,'LISTA VIP',t.v,t.v===1?'pessoa listada':'pessoas listadas');
+  box(36,'INGRESSOS VENDIDOS',t.b,'Meu Bilhete');box(429,'LISTA VIP',t.v,t.v===1?'pessoa entrou':'pessoas entraram');
   pages.push(p);
   /* lista VIP */
   for(let i=0;i<nVip;i++){
@@ -1044,14 +1044,14 @@ function vipsView(){
   ${adm()?`<section class="sec"><h2>Link para o público</h2><div class="card sub">Quem abrir o link coloca o próprio nome na lista (valor Inicial). Abre no dia da festa, das 12h às 20h.<br><span style="word-break:break-all">${VIP_LINK}</span></div><button class="ghost" data-act="viplink">Copiar link</button></section>`:''}`;
 }
 function vipDateView(){
-  const d=getD(S.ctx),l=S.vips.filter(v=>v.did===d.id).sort((x,y)=>(x.entrou?1:0)-(y.entrou?1:0)||x.nome.localeCompare(y.nome,'pt-BR')),t=vipStat(d.id),cheia=lotaStat(d.id).cheia,q=semAcento(S.vipq);
+  const d=getD(S.ctx),l=S.vips.filter(v=>v.did===d.id).sort((x,y)=>(x.entrou?1:0)-(y.entrou?1:0)||x.nome.localeCompare(y.nome,'pt-BR')),t=vipStat(d.id),q=semAcento(S.vipq);
   const vis=l.filter(v=>!q||semAcento(v.nome).includes(q)).length;
   return `<button class="back" data-act="tab" data-v="vips">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag)+' · ':''}${t.e} de ${t.n} entraram</div></div>
     ${vipFreeAlerta(d.id)?`<button data-act="vipfree" data-d="${d.id}" aria-label="Alerta: há pessoas free na lista" style="flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#E5303F;color:#fff;display:grid;place-items:center">${ALERTA_SVG}</button>`:''}
-    ${cheia?'<span class="pill neg">Lotado</span>':plusBtn(`data-act="vipnew" data-d="${d.id}"`,'Adicionar à lista VIP')}</div>
+    ${plusBtn(`data-act="vipnew" data-d="${d.id}"`,'Adicionar à lista VIP')}</div>
   ${l.length?`<input class="txt" id="vipq" type="search" placeholder="Pesquisar nome" aria-label="Pesquisar nome" autocomplete="off" autocorrect="off" value="${esc(S.vipq||'')}">`:''}
-  <div style="display:flex;gap:8px">${cheia?'':`<button class="ghost" style="flex:1" data-act="vipcola" data-d="${d.id}">Colar lista</button>`}${l.length?`<button class="ghost" style="flex:1" data-act="vipexp" data-d="${d.id}">Exportar lista</button>`:''}</div>
+  <div style="display:flex;gap:8px"><button class="ghost" style="flex:1" data-act="vipcola" data-d="${d.id}">Colar lista</button>${l.length?`<button class="ghost" style="flex:1" data-act="vipexp" data-d="${d.id}">Exportar lista</button>`:''}</div>
   ${l.length?`<div class="list" id="viplista" style="${q&&!vis?'display:none':''}">${l.map(v=>`<button class="row" data-act="vipopen" data-v="${v.id}" data-nome="${esc(semAcento(v.nome))}" style="${q&&!semAcento(v.nome).includes(q)?'display:none':''}"><span class="ck ${v.entrou?'on':''}">${v.entrou?CHECK:''}</span><div class="grow"><div class="t wrap">${esc(v.nome)}</div><div class="s num">${vipDesc(v.desc)}${v.cpf?` · CPF ${esc(cpfFmt(v.cpf))}`:''}</div></div>${v.entrou?`<span class="pill pos num">${v.entrou}</span>`:''}</button>`).join('')}</div><div class="card sub" id="vipzero" style="${q&&!vis?'':'display:none'}">Nenhum nome encontrado.</div>`:'<div class="card sub">Ninguém na lista VIP desta data ainda.</div>'}`;
 }
 const lgFree=did=>{const used=S.lounges.filter(x=>x.did===did).map(x=>x.num);return Object.keys(LOUNGES).map(Number).filter(n=>!used.includes(n))};
@@ -1982,7 +1982,6 @@ function save(){
   if(s.mode==='lgpag'){const g=S.lounges.find(x=>x.id===s.lid);if(!g||!sheetOk())return;
     S.pedidos.push({id:S.nextPed++,tipo:'lanc',mov:'in',socio:S.me,valor:parseVal(s.valor),cat:'Lounges',alvo:g.did,lounge:g._sid||g.id,desc:`${lgName(g)} · ${g.cliente}`,dia:/^\d{4}-\d{2}-\d{2}$/.test(s.dia||'')?s.dia:HOJE,obs:'',anexo:s.comp,anexoUrl:s.compUrl,status:'pendente'});
     closeSheet();toast('Pagamento enviado. Só entra depois que o administrador aprovar.');render(true);return}
-  if(s.mode==='nvip'&&lotaStat(s.did).cheia){closeSheet();toast('Lotação máxima atingida. Lista VIP travada.');return}
   if(s.mode==='nvip'){const v={id:'v'+Date.now().toString(36),did:s.did,nome:s.nome.trim(),cpf:'',desc:s.desc,entrou:null,por:meK()};S.vips.push(v);closeSheet();toast(`${v.nome.split(' ')[0]} na lista VIP`);render(true);return}
   if(s.mode==='vipcola'){const {entram}=vipColaInfo(s),base=Date.now().toString(36);entram.forEach((nome,i)=>S.vips.push({id:'v'+base+'_'+i,did:s.did,nome,cpf:'',desc:s.desc,entrou:null,por:meK()}));closeSheet();toast(`${entram.length} ${entram.length===1?'nome adicionado':'nomes adicionados'}`);render(true);return}
   if(s.mode==='nlounge'&&s.req){S.pedidos.push({id:S.nextPed++,tipo:'lounge',socio:S.me,did:s.did,alvo:s.did,num:s.num,cliente:s.cliente.trim(),cpf:s.cpf,tel:s.tel,email:(s.email||'').trim(),valor:parseVal(s.valor),consumo:parseVal(s.consumo),entradas:+s.entradas,nomeLounge:LOUNGES[s.num].nome,status:'pendente'});
@@ -2240,13 +2239,12 @@ document.addEventListener('click',e=>{
     if(!REAL){(S.ctApagados=S.ctApagados||[]).push(c.chave);tirar()}else sbRest('DELETE','contatos?id=eq.'+c.id).then(tirar).catch(()=>toast('Não consegui apagar. Tente de novo.'))}
   else if(a==='vipfree')openSheetRaw({mode:'vipfree',did:t.dataset.d})
   else if(a==='vipexp')vipExportar(t.dataset.d)
-  else if(a==='vipcola'){if(lotaStat(t.dataset.d).cheia)toast('Lotação máxima atingida. Lista VIP travada.');else openSheetRaw({mode:'vipcola',did:t.dataset.d,texto:'',desc:0})}
+  else if(a==='vipcola')openSheetRaw({mode:'vipcola',did:t.dataset.d,texto:'',desc:0})
   else if(a==='vpmore'){S.vpmore=!S.vpmore;render(true)}
   else if(a==='vipopen'){const vp=S.vips.find(x=>x.id===v);openSheetRaw({mode:vp.entrou?'vipinfo':'vipconf',vid:v})}
   else if(a==='vipok'){const vp=S.vips.find(x=>x.id===s.vid);if(vp&&!vp.entrou){vp.entrou=hhmm();closeSheet();toast(`${vp.nome.split(' ')[0]} entrou · ${vp.entrou}`);render(true)}}
   else if(a==='viplink'&&adm()){(navigator.clipboard?navigator.clipboard.writeText(VIP_LINK):Promise.reject()).then(()=>toast('Link copiado'),()=>toast('Não consegui copiar. Segure o dedo no link para copiar'))}
   else if(a==='viprm'){const vp=S.vips.find(x=>x.id===s.vid);if(vp&&!vp.entrou&&(adm()||vp.por===S.me)){S.vips=S.vips.filter(x=>x.id!==vp.id);closeSheet();toast('Removido da lista VIP');render(true)}}
-  else if(a==='vipnew'&&lotaStat(t.dataset.d||S.ctx).cheia)toast('Lotação máxima atingida. Lista VIP travada.')
   else if(a==='vipnew'){openSheetRaw({mode:'nvip',did:t.dataset.d||S.ctx,nome:'',desc:0});ctPreparar()}
   else if(a==='lgdate'){S.tab='lounges';go('lgdate',v)}
   else if(a==='pdmore'){S.pdmore=!S.pdmore;render(true)}
