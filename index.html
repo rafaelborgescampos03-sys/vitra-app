@@ -924,8 +924,8 @@ const docFmt=v=>{const d=String(v||'').replace(/\D/g,'').slice(0,14);return d.le
 const vipFalta=s=>(s.nome||'').trim().length<2?['o nome']:[];
 /* Lista VIP: só três tipos de desconto (guardados em %: free=100, 10%=10, inicial=0) */
 const VIP_LINK='https://rafaelborgescampos03-sys.github.io/vitra-app/vip/';
-const VIP_DESC=[[100,'Free'],[10,'10%'],[0,'Inicial']];
-const vipDesc=d=>d>=100?'Free':d>0?String(d).replace('.',',')+'%':'Inicial';
+const VIP_DESC=[[100,'Free'],[10,'10%'],[0,'VIP']];
+const vipDesc=d=>d>=100?'Free':d>0?String(d).replace('.',',')+'%':'VIP';
 const vipChips=sel=>`<div class="lbl">Desconto</div><div class="chips">${VIP_DESC.map(([v,l])=>`<button class="chip ${sel===v?'on':''}" data-act="vpd" data-v="${v}" aria-pressed="${sel===v}">${l}</button>`).join('')}</div>`;
 const semAcento=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 const vipQuem=v=>v.por==='link'?'Link da lista VIP':v.por==='admin'?ADMIN_NOME:nomeSoc(v.por);
@@ -965,7 +965,7 @@ const cpfFmt=v=>{const d=String(v||'').replace(/\D/g,'').slice(0,11);return d.re
 const vipStat=did=>{const l=S.vips.filter(v=>v.did===did);return {n:l.length,e:l.filter(v=>v.entrou).length}};
 const LOTA_MAX=400,PDF_LISTA_VIP=false;
 const tmTxt=(v,q)=>q>0?brl(Math.round(v/q*100)/100):'—';
-const lotaStat=did=>{const b=(getD(did)||{}).ingQtd||0,v=S.vips.filter(x=>x.did===did&&x.entrou).length,t=b+v;return {b,v,t,cheia:t>=LOTA_MAX,rest:Math.max(0,LOTA_MAX-t),pct:Math.min(100,Math.round(t/LOTA_MAX*100))}};
+const lotaStat=did=>{const b=(getD(did)||{}).ingQtd||0,v=S.vips.filter(x=>x.did===did&&x.entrou&&x.desc>=100).length,t=b+v;return {b,v,t,cheia:t>=LOTA_MAX,rest:Math.max(0,LOTA_MAX-t),pct:Math.min(100,Math.round(t/LOTA_MAX*100))}};
 const isoBR=iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4);
 function lotaView(){
   const all=lgOrder(),show=S.ltmore?all:all.slice(0,5),extra=all.length-5;
@@ -979,7 +979,7 @@ function lotaDateView(){
   return `<button class="back" data-act="tab" data-v="lota">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="title">${dayLong(d.dia)}</div><div class="sub">${d.tag?esc(d.tag):'Lotação máxima: '+LOTA_MAX}</div></div>${t.cheia?'<span class="pill neg" style="display:inline-flex;align-items:center;gap:6px">'+ico('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>').replace('width="20" height="20"','width="15" height="15"')+'Lotado</span>':''}</div>
   <div style="display:flex;justify-content:center;padding:6px 0"><div style="position:relative;width:170px;height:170px"><svg viewBox="0 0 130 130" width="170" height="170"><circle cx="65" cy="65" r="54" fill="none" stroke="var(--surface2)" stroke-width="12"/><circle cx="65" cy="65" r="54" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off}" transform="rotate(-90 65 65)"/></svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b class="num" style="font:600 38px/1 var(--font-display)">${t.t}</b><span class="s" style="color:var(--muted);font-size:13px">de ${LOTA_MAX}</span></div></div></div>
-  <div class="card" style="display:flex;justify-content:space-between;gap:8px"><div><div class="s" style="color:var(--muted);font-size:13px">Ingressos · Meu Bilhete</div><b class="num">${t.b}</b></div><div style="text-align:right"><div class="s" style="color:var(--muted);font-size:13px">Lista VIP · entraram</div><b class="num">${t.v}</b></div></div>
+  <div class="card" style="display:flex;justify-content:space-between;gap:8px"><div><div class="s" style="color:var(--muted);font-size:13px">Ingressos · Meu Bilhete</div><b class="num">${t.b}</b></div><div style="text-align:right"><div class="s" style="color:var(--muted);font-size:13px">Free · entraram</div><b class="num">${t.v}</b></div></div>
   ${adm()?`<div class="lbl">Ingressos vendidos (até a integração com o Meu Bilhete, você informa aqui)</div><input class="txt" id="ingq" inputmode="numeric" value="${d.ingQtd||''}" placeholder="0" aria-label="Ingressos vendidos" autocomplete="off">`:''}
   ${t.cheia?'<div class="card alert"><div><b>Lotação máxima atingida.</b> A casa chegou no limite de pessoas.</div></div>':`<div class="card sub">Restam <b class="num">${t.rest}</b> ${t.rest===1?'vaga':'vagas'}</div>`}
   <button class="cta" data-act="lotapdf">Exportar PDF</button>
@@ -1026,7 +1026,7 @@ function lotaPdf(did,opt){
   p.rect(36,320,770,14,'#E6E2EE');p.rect(36,320,Math.max(2,770*t.pct/100),14,fc);
   p.text(36,350,'0',8,false,'#6B6180');p.text(806,350,String(LOTA_MAX),8,false,'#6B6180',{align:'right'});
   const box=(x,lab,val,sub)=>{p.rect(x,392,377,108,'#F6F4FA','#DDD8E6');p.text(x+22,420,lab,9,true,'#6B6180',{tc:1.2});p.text(x+22,466,String(val),40,true,'#1A1522');p.text(x+22,486,sub,10,false,'#6B6180')};
-  box(36,'INGRESSOS VENDIDOS',t.b,'Meu Bilhete');box(429,'LISTA VIP',t.v,t.v===1?'pessoa entrou':'pessoas entraram');
+  box(36,'INGRESSOS VENDIDOS',t.b,'Meu Bilhete');box(429,'FREE',t.v,t.v===1?'pessoa entrou':'pessoas entraram');
   pages.push(p);
   /* lista VIP */
   for(let i=0;i<nVip;i++){
@@ -1047,7 +1047,7 @@ function vipsView(){
   <div class="list">${show.map(d=>{const t=vipStat(d.id),[,m,day]=d.dia.split('-');
     return `<button class="row${d.status==='fechada'?' done':''}" data-act="vipdate" data-v="${d.id}"><div class="dt"><b>${day}</b><span>${DOW[dObj(d.dia).getDay()]}</span></div><div class="grow"><div class="t">${d.tag?esc(d.tag):DOWL[dObj(d.dia).getDay()]+', '+day+'/'+m}</div></div>${vipFreeAlerta(d.id)?`<span aria-label="Há free na lista" style="color:#E5303F;display:inline-flex">${ALERTA_SVG}</span>`:''}${t.n?(t.e===t.n?'<span class="pill pos">Completa</span>':`<span class="pill mut num">${t.e}/${t.n}</span>`):''}</button>`}).join('')}</div>
   ${extra>0?moreBtn('vpmore',S.vpmore,extra):''}
-  ${adm()?`<section class="sec"><h2>Link para o público</h2><div class="card sub">Quem abrir o link coloca o próprio nome na lista (valor Inicial). Abre no dia da festa, das 12h às 20h.<br><span style="word-break:break-all">${VIP_LINK}</span></div><button class="ghost" data-act="viplink">Copiar link</button></section>`:''}`;
+  ${adm()?`<section class="sec"><h2>Link para o público</h2><div class="card sub">Quem abrir o link coloca o próprio nome na lista (como VIP). Abre no dia da festa, das 12h às 20h.<br><span style="word-break:break-all">${VIP_LINK}</span></div><button class="ghost" data-act="viplink">Copiar link</button></section>`:''}`;
 }
 function vipDateView(){
   const d=getD(S.ctx),l=S.vips.filter(v=>v.did===d.id).sort((x,y)=>(x.entrou?1:0)-(y.entrou?1:0)||x.nome.localeCompare(y.nome,'pt-BR')),t=vipStat(d.id),q=semAcento(S.vipq);
