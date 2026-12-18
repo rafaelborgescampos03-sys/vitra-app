@@ -275,6 +275,11 @@ async function sbRest(metodo,caminho,corpo){
   if(!r.ok)throw Object.assign(new Error((j&&j.message)||'erro'),{status:r.status,det:j});
   return j}
 const socDoBanco=r=>({perfil:r.perfil_id||null,id:r.id,nome:r.nome,pct:Number(r.participacao)||0,full:r.nome_completo||r.nome,nasc:r.nascimento||'',cpf:r.cpf||'',tel:r.telefone||'',email:r.email||'',pix:r.pix||''});
+/* o banco devolve no máximo 1000 linhas por pedido: busca de 1000 em 1000 até o fim */
+async function sbTudo(caminho){
+  const todos=[];
+  for(let i=0;;){const r=await sbRest('GET',caminho+',id&limit=1000&offset='+i);if(!Array.isArray(r)||!r.length)break;todos.push(...r);i+=r.length;if(r.length<1000)break}
+  return todos}
 async function sbCarregarSocios(){
   const rows=await sbRest('GET',S.role==='admin'?'socios?select=*&order=criado_em':'socios_publico?select=*&order=nome');
   S.socios=rows.map(socDoBanco);
@@ -365,7 +370,8 @@ async function sbCarregarOperacao(){
     await sbCarregarPerfis();
     S.lgCols=await sbRest('GET','lounges?select=consumacao,entradas&limit=1').then(()=>true).catch(()=>false);
     const g=(t)=>sbRest('GET',t).then(r=>Array.isArray(r)?r:[]).catch(()=>[]);
-    const [lo,la,pe,vi,be,co,at]=await Promise.all([g('lounges?select=*&order=criado_em'),g('lancamentos?select=*&order=dia,criado_em'),g('pedidos?select=*&order=criado_em'),g('vips?select=*&order=criado_em'),g('bebidas?select=*&order=nome'),g('contagens?select=*'),adm()?g('atividade?select=*&order=criado_em.desc&limit=15'):Promise.resolve([])]);
+    const gt=(t)=>sbTudo(t).catch(()=>[]);
+    const [lo,la,pe,vi,be,co,at]=await Promise.all([gt('lounges?select=*&order=criado_em'),gt('lancamentos?select=*&order=dia,criado_em'),gt('pedidos?select=*&order=criado_em'),gt('vips?select=*&order=criado_em'),gt('bebidas?select=*&order=nome'),g('contagens?select=*'),adm()?g('atividade?select=*&order=criado_em.desc&limit=15'):Promise.resolve([])]);
     S.lounges=lo.map(COLS[0].from);S.lancs=la.map(COLS[1].from);
     S.pedidos=S.pedidos.filter(p=>p.tipo==='tarefa').concat(pe.map(COLS[2].from));
     S.vips=vi.map(COLS[3].from);S.bebidas=be.map(COLS[4].from);
