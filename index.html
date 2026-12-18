@@ -468,11 +468,15 @@ const LOUNGES={1:{nome:'Johnnie Walker',valor:5000,consumo:4000,entradas:8},
   2:{nome:'Side 1',valor:4000,consumo:3000,entradas:7},3:{nome:'Side 2',valor:4000,consumo:3000,entradas:7},
   4:{nome:'Lounge 3',valor:3000,consumo:2000,entradas:6},5:{nome:'Lounge 4',valor:3000,consumo:2000,entradas:6},6:{nome:'Lounge 5',valor:3000,consumo:2000,entradas:6},
   7:{nome:'Lounge Vitra',valor:4000,consumo:3000,entradas:7}};
-/* bistrôs: mesmas regras dos lounges (venda, pagamento, aprovação), numerados de 11 a 19 no banco */
-for(let i=1;i<=9;i++)LOUNGES[10+i]={nome:`Bistrô ${i}`,valor:880,consumo:800,entradas:1};
+/* bistrôs: mesmas regras dos lounges (venda, pagamento, aprovação), numerados de 11 a 21 no banco */
+for(let i=1;i<=11;i++)LOUNGES[10+i]={nome:`Bistrô ${i}`,valor:880,consumo:800,entradas:1};
 const ehBistro=n=>n>10;
 const LOUNGE_QTD=Object.keys(LOUNGES).filter(n=>!ehBistro(+n)).length,BISTRO_QTD=Object.keys(LOUNGES).filter(n=>ehBistro(+n)).length,LOUNGE_TOTAL=Object.values(LOUNGES).reduce((a,l)=>a+l.valor,0);
 const lgPadrao=n=>({valor:String(LOUNGES[n].valor),consumo:String(LOUNGES[n].consumo),entradas:String(LOUNGES[n].entradas)});
+const lgSoma=ns=>{const t=k=>ns.reduce((a,n)=>a+LOUNGES[n][k],0);return {valor:ns.length?String(t('valor')):'',consumo:ns.length?String(t('consumo')):'',entradas:ns.length?String(t('entradas')):''}};
+/* divide um total na proporção do padrão de cada mesa; a última fica com a sobra, para a soma fechar exata */
+const lgDivide=(total,pesos,casas)=>{const f=casas?100:1,T=Math.round(total*f),P=pesos.reduce((a,x)=>a+x,0);let usado=0;return pesos.map((w,i)=>{const v=i===pesos.length-1?T-usado:Math.floor(P?T*w/P:T/pesos.length);usado+=v;return v/f})};
+const lgItens=s=>{const ns=s.nums,col=(k,total,c)=>lgDivide(total,ns.map(n=>LOUNGES[n][k]),c),v=col('valor',parseVal(s.valor),true),c=col('consumo',parseVal(s.consumo),true),e=col('entradas',+s.entradas,false);return ns.map((num,i)=>({num,valor:v[i],consumo:c[i],entradas:e[i]}))};
 const lgCons=g=>g.consumo!=null?g.consumo:(LOUNGES[g.num]||{}).consumo||0;
 const lgEntr=g=>g.entradas!=null?g.entradas:(LOUNGES[g.num]||{}).entradas||0;
 const fmt0=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
@@ -1569,7 +1573,7 @@ function sheetOk(){
   if(s.mode==='nvip')return vipFalta(s).length===0;
   if(s.mode==='cadforce')return cadFalta(s).length===0;
   if(s.mode==='vipcola')return vipColaInfo(s).entram.length>0;
-  if(s.mode==='nlounge')return !!s.num&&lgFalta(s).length===0;
+  if(s.mode==='nlounge')return s.nums.length>0&&lgFalta(s).length===0;
   if(s.mode==='nplan')return (parseVal(s.valor)>0)&&!!s.cat&&(!s.req||!!(s.motivo||'').trim());
   if(s.mode==='preq')return parseVal(s.valor)>0&&parseVal(s.valor)!==s.de&&!!(s.motivo||'').trim();
   if(s.mode==='nevento')return !!s.dia&&(s.tipo!=='fixa'||fixasN()<FIXAS_MAX||!!s.troca)&&(s.tipo!=='inauguracao'||!temInaug());
@@ -1752,17 +1756,18 @@ function sheetHTML(){
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Enviar para aprovação</button><button class="ghost" data-act="close">Cancelar</button>`}
   if(s.mode==='nlounge'){const free=lgFree(s.did),d=getD(s.did);
     return `<div class="grab"></div><h3 class="sh">${s.req?'Pedir venda de lounge':'Vender lounge'} · ${dayShort(d.dia)}</h3>${s.req?'<p class="note">Só entra depois que o administrador aprovar.</p>':''}
-    ${[['Qual lounge?',free.filter(n=>!ehBistro(n))],['Bistrôs',free.filter(ehBistro)]].filter(x=>x[1].length).map(([tit,ns])=>`<div class="lbl">${tit}</div><div class="chips">${ns.map(n=>`<button class="chip ${s.num===n?'on':''}" data-act="lgnum" data-v="${n}">${LOUNGES[n].nome}</button>`).join('')}</div>`).join('')}
+    ${[['Qual lounge?',free.filter(n=>!ehBistro(n))],['Bistrôs',free.filter(ehBistro)]].filter(x=>x[1].length).map(([tit,ns])=>`<div class="lbl">${tit}</div><div class="chips">${ns.map(n=>`<button class="chip ${s.nums.includes(n)?'on':''}" data-act="lgnum" data-v="${n}" aria-pressed="${s.nums.includes(n)}">${LOUNGES[n].nome}</button>`).join('')}</div>`).join('')}
+    <p class="note">Pode tocar em mais de um para a mesma pessoa.</p>
     <div class="lbl">Dados de quem comprou</div>
     <input class="txt" id="lg-cliente" placeholder="Nome completo" value="${esc(s.cliente||'')}" aria-label="Nome completo" autocomplete="off" autocapitalize="words">
     <div id="ctsug">${ctSugHTML(s.cliente)}</div>
     <input class="txt" id="lg-cpf" inputmode="numeric" placeholder="CPF ou CNPJ" value="${esc(s.cpf||'')}" aria-label="CPF ou CNPJ" autocomplete="off">
     <input class="txt" id="lg-tel" type="tel" inputmode="tel" placeholder="Telefone com DDD" value="${esc(s.tel||'')}" aria-label="Telefone" autocomplete="off">
     <input class="txt" id="lg-email" type="email" inputmode="email" placeholder="E-mail (opcional)" value="${esc(s.email||'')}" aria-label="E-mail" autocomplete="off" autocapitalize="none">
-    <div class="lbl">Valor do lounge</div><label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" value="${esc(s.valor)}" aria-label="Valor do lounge"></label>
+    <div class="lbl">${s.nums.length>1?'Valor total ('+s.nums.length+' mesas)':'Valor do lounge'}</div><label class="money"><span>R$</span><input id="val" inputmode="decimal" autocomplete="off" value="${esc(s.valor)}" aria-label="Valor"></label>
     <div class="lbl">Consumação</div><label class="money"><span>R$</span><input id="lg-consumo" inputmode="decimal" autocomplete="off" value="${esc(s.consumo)}" aria-label="Valor de consumação"></label>
     <div class="lbl">Entradas liberadas</div><input class="txt" id="lg-entradas" inputmode="numeric" autocomplete="off" value="${esc(s.entradas)}" aria-label="Quantidade de entradas">
-    <p class="note">Preenchido com o padrão do ${LOUNGES[s.num].nome}. Pode mudar se precisar.</p>
+    <p class="note">${!s.nums.length?'Escolha pelo menos um lounge ou bistrô.':s.nums.length>1?'Soma do padrão de '+s.nums.map(n=>LOUNGES[n].nome).join(', ')+'. Se mudar, o total é dividido entre eles.':'Preenchido com o padrão do '+LOUNGES[s.nums[0]].nome+'. Pode mudar se precisar.'}</p>
     <p class="note" id="lghint">${lgFalta(s).length?'Falta: '+lgFalta(s).join(', ')+'.':'Tudo certo para registrar.'}</p>
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>${s.req?'Enviar pedido':'Registrar venda'}</button><button class="ghost" data-act="close">Cancelar</button>`}
   if(s.mode==='nsocio'){const tot=S.socios.reduce((a,x)=>a+x.pct,0),np=parseFloat(String(s.pct).replace(',','.'))||0,nt=Math.round((tot+np)*100)/100;
@@ -1990,9 +1995,12 @@ function save(){
     closeSheet();toast('Pagamento enviado. Só entra depois que o administrador aprovar.');render(true);return}
   if(s.mode==='nvip'){const v={id:'v'+Date.now().toString(36),did:s.did,nome:s.nome.trim(),cpf:'',desc:s.desc,entrou:null,por:meK()};S.vips.push(v);closeSheet();toast(`${v.nome.split(' ')[0]} na lista VIP`);render(true);return}
   if(s.mode==='vipcola'){const {entram}=vipColaInfo(s),base=Date.now().toString(36);entram.forEach((nome,i)=>S.vips.push({id:'v'+base+'_'+i,did:s.did,nome,cpf:'',desc:s.desc,entrou:null,por:meK()}));closeSheet();toast(`${entram.length} ${entram.length===1?'nome adicionado':'nomes adicionados'}`);render(true);return}
-  if(s.mode==='nlounge'&&s.req){S.pedidos.push({id:S.nextPed++,tipo:'lounge',socio:S.me,did:s.did,alvo:s.did,num:s.num,cliente:s.cliente.trim(),cpf:s.cpf,tel:s.tel,email:(s.email||'').trim(),valor:parseVal(s.valor),consumo:parseVal(s.consumo),entradas:+s.entradas,nomeLounge:LOUNGES[s.num].nome,status:'pendente'});
-    notify('admin',`${nomeSoc(S.me)} pediu a venda do ${LOUNGES[s.num].nome} para ${s.cliente.trim()}`);closeSheet();toast('Pedido enviado. Só entra depois que o administrador aprovar.');render(true);return}
-  if(s.mode==='nlounge'){const g={id:'l'+Date.now().toString(36),did:s.did,num:s.num,cliente:s.cliente.trim(),cpf:s.cpf,tel:s.tel,email:(s.email||'').trim(),valor:parseVal(s.valor),consumo:parseVal(s.consumo),entradas:+s.entradas};S.lounges.push(g);closeSheet();toast(`${lgName(g)} vendido para ${g.cliente}`);render(true);return}
+  if(s.mode==='nlounge'){
+    const itens=lgItens(s),quem=s.cliente.trim(),nomes=itens.map(x=>LOUNGES[x.num].nome).join(', '),base={did:s.did,cliente:quem,cpf:s.cpf,tel:s.tel,email:(s.email||'').trim()};
+    if(s.req){itens.forEach(x=>S.pedidos.push({id:S.nextPed++,tipo:'lounge',socio:S.me,alvo:s.did,...base,...x,nomeLounge:LOUNGES[x.num].nome,status:'pendente'}));
+      notify('admin',`${nomeSoc(S.me)} pediu a venda do ${nomes} para ${quem}`);closeSheet();toast('Pedido enviado. Só entra depois que o administrador aprovar.')}
+    else{itens.forEach((x,i)=>S.lounges.push({id:'l'+Date.now().toString(36)+i,...base,...x}));closeSheet();toast(`${nomes} vendido para ${quem}`)}
+    render(true);return}
   if(s.mode==='nsocio'&&REAL){
     if(S.enviando)return;S.enviando=true;const b=$('#save');if(b){b.disabled=true;b.textContent='Salvando...'}
     const nul=v=>String(v||'').trim()||null;
@@ -2257,8 +2265,8 @@ document.addEventListener('click',e=>{
   else if(a==='rcmore'){S.rcmore=!S.rcmore;render(true)}
   else if(a==='lgmore'){S.lgmore=!S.lgmore;render(true)}
   else if(a==='lgdet')openSheetRaw({mode:'lgdet',lid:v})
-  else if(a==='lgnew'){const did=t.dataset.d||(S.ctx&&getD(S.ctx)?S.ctx:S.datas.find(d=>d.status!=='fechada').id),free=lgFree(did);if(!free.length){toast('Todos os lounges dessa data já foram vendidos');return}openSheetRaw({mode:'nlounge',did,num:free[0],cliente:'',cpf:'',tel:'',email:'',...lgPadrao(free[0]),req:!adm()});ctPreparar()}
-  else if(a==='lgnum'){if(s.num!==+v){s.num=+v;Object.assign(s,lgPadrao(s.num))}$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='lgnew'){const did=t.dataset.d||(S.ctx&&getD(S.ctx)?S.ctx:S.datas.find(d=>d.status!=='fechada').id),free=lgFree(did);if(!free.length){toast('Todos os lounges dessa data já foram vendidos');return}openSheetRaw({mode:'nlounge',did,nums:[],cliente:'',cpf:'',tel:'',email:'',...lgSoma([]),req:!adm()});ctPreparar()}
+  else if(a==='lgnum'){s.nums=s.nums.includes(+v)?s.nums.filter(n=>n!==+v):[...s.nums,+v];Object.assign(s,lgSoma(s.nums));$('#sheet').innerHTML=sheetHTML()}
   else if(a==='lgpag'&&!adm()){const g=S.lounges.find(x=>x.id===v),f=Math.max(0,g.valor-lgPaid(g.id));openSheetRaw({mode:'lgpag',lid:v,valor:f?String(f):'',dia:HOJE,comp:null,compUrl:null})}
   else if(a==='lgrec'&&adm()){const g=S.lounges.find(x=>x.id===v),falta=Math.max(0,g.valor-lgPaid(g.id));openSheetRaw(baseSheet({tipo:'in',cat:'Lounges',alvo:g.did,lounge:g.id,desc:`${lgName(g)} · ${g.cliente}`,valor:falta?String(falta):''}))}
   else if(a==='lgdelask'&&adm()){s.confirmDel=true;$('#sheet').innerHTML=sheetHTML()}
