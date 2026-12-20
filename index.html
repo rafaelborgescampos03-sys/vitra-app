@@ -467,7 +467,8 @@ const CATS_IN=['Aporte','Lounges','Patrocínio','Outros'];
 const LOUNGES={1:{nome:'Johnnie Walker',valor:5000,consumo:4000,entradas:8},
   2:{nome:'Side 1',valor:4000,consumo:3000,entradas:7},3:{nome:'Side 2',valor:4000,consumo:3000,entradas:7},
   4:{nome:'Lounge 3',valor:3000,consumo:2000,entradas:6},5:{nome:'Lounge 4',valor:3000,consumo:2000,entradas:6},6:{nome:'Lounge 5',valor:3000,consumo:2000,entradas:6},
-  7:{nome:'Lounge Vitra',valor:4000,consumo:3000,entradas:7}};
+  7:{nome:'Lounge Vitra',valor:4000,consumo:3000,entradas:7},
+  8:{nome:'Cercado',valor:3000,consumo:2000,entradas:6}};
 /* bistrôs: mesmas regras dos lounges (venda, pagamento, aprovação), numerados de 11 a 21 no banco */
 for(let i=1;i<=11;i++)LOUNGES[10+i]={nome:`Bistrô ${i}`,valor:880,consumo:800,entradas:1};
 const ehBistro=n=>n>10;
