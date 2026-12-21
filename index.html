@@ -798,7 +798,8 @@ const estTxt=(q,pc)=>estCx(q,pc)?`${q} (${estCx(q,pc)})`:String(q);
 function estSobrou(id,campo,valor){const c=S.cont;c.cx=c.cx||{};c.un=c.un||{};c[campo][id]=valor;
   const i=estItem(id),x=estNum(c.cx[id]),u=estNum(c.un[id]),o=$('#sai-'+id);
   if(x==null&&u==null)delete c.vals[id];else c.vals[id]=(x||0)*(i.porCaixa||0)+(u||0);
-  if(o)o.textContent=c.vals[id]==null?'':` · sobrou ${c.vals[id]} · saiu ${estTxt(i.estoque-c.vals[id],i.porCaixa)}`}
+  if(o)o.textContent=c.vals[id]==null?'':estSaiu(i,c.vals[id]);const z=$('#zero-'+id);if(z){const on=c.vals[id]===0;z.classList.toggle('on',on);z.setAttribute('aria-pressed',on)}}
+const estSaiu=(i,v)=>v===0?' · sobrou 0 · saiu tudo':` · sobrou ${v} · saiu ${estTxt(i.estoque-v,i.porCaixa)}`;
 /* pede "unidades por caixa" ao cadastrar, ou num insumo antigo que ainda não tem */
 const estPedePc=s=>{if(s.novo)return true;const i=estAchar(s.nome||'');return !!i&&!i.porCaixa};
 const estQuem=did=>[...new Set(S.estMov.filter(m=>m.evento_id===did&&m.feito_nome).map(m=>m.feito_nome))].reverse().join(', ');
@@ -867,10 +868,11 @@ function bebDateView(){
 }
 function bebCountView(){
   const l=estOrd(),c=S.cont||{vals:{},did:S.ctx},d=getD(c.did);
-  return `<button class="back" data-act="estvolta">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">O que sobrou</div><div class="sub" style="margin-top:-6px">${dayLong(d.dia)} · o que ficar em branco não muda.</div>
-  <div class="list">${l.map(i=>{const v=c.vals[i.id],campo=(pre,k,rot)=>`<div style="flex:1;min-width:0"><label class="lbl" for="${pre}-${i.id}">${rot}</label><input class="txt num" id="${pre}-${i.id}" style="width:100%;text-align:center" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${rot} de ${esc(i.nome)}" value="${esc((c[k]||{})[i.id]||'')}"></div>`;
-    return `<div class="row plan"><span class="t">${esc(i.nome)}</span><div class="s num">tinha ${estTxt(i.estoque,i.porCaixa)}<span id="sai-${i.id}">${v!=null?` · sobrou ${v} · saiu ${estTxt(i.estoque-v,i.porCaixa)}`:''}</span></div>
-    <div style="display:flex;gap:8px;margin-top:8px">${i.porCaixa?campo('ecx','cx',`Caixas de ${i.porCaixa}`):''}${campo('ec','un','Unidades')}</div></div>`}).join('')}</div>
+  return `<button class="back" data-act="estvolta">${ico('<path d="M15 18l-6-6 6-6"/>')}Voltar</button><div class="title">O que sobrou</div><div class="sub" style="margin-top:-6px">${dayLong(d.dia)} · o que ficar em branco não muda. Se acabou, toque em "Saiu tudo".</div>
+  <div class="list">${l.map(i=>{const v=c.vals[i.id],campo=(pre,k,rot)=>`<div style="flex:1;min-width:0"><label class="lbl" for="${pre}-${i.id}">${rot}</label><input class="txt num" id="${pre}-${i.id}" style="width:100%;text-align:center" inputmode="numeric" placeholder="—" autocomplete="off" aria-label="${rot} de ${esc(i.nome)}" value="${esc((c[k]||{})[i.id]||'')}"></div>`;
+    return `<div class="row plan"><span class="t">${esc(i.nome)}</span><div class="s num">tinha ${estTxt(i.estoque,i.porCaixa)}<span id="sai-${i.id}">${v!=null?estSaiu(i,v):''}</span></div>
+    <div style="display:flex;gap:8px;margin-top:8px">${i.porCaixa?campo('ecx','cx',`Caixas de ${i.porCaixa}`):''}${campo('ec','un','Unidades')}</div>
+    ${i.estoque>0?`<button class="chip ${v===0?'on':''}" id="zero-${i.id}" data-act="estzero" data-v="${i.id}" aria-pressed="${v===0}" style="margin-top:8px">Saiu tudo (sobrou 0)</button>`:''}</div>`}).join('')}</div>
   <button class="cta" data-act="estfim">Salvar</button>`;
 }
 function estSheet(s){
@@ -906,6 +908,9 @@ function estClique(a,v){
   else if(a==='estmais'){S.estMais=!S.estMais;render(true)}
   else if(a==='estcontar'){S.cont={vals:{},did:S.ctx};go('bebcount')}
   else if(a==='estvolta'){S.cont=null;go('bebdate',S.ctx)}
+  else if(a==='estzero'){const c=S.cont;c.cx=c.cx||{};c.un=c.un||{};const i=estItem(v);
+    if(c.vals[v]===0){delete c.vals[v];delete c.cx[v];delete c.un[v]}else{c.vals[v]=0;c.un[v]='0';if(i&&i.porCaixa)c.cx[v]='0'}
+    render(true)}
   else if(a==='estfim'){const vals=S.cont.vals,n=Object.keys(vals).length;if(!n){toast('Preencha quanto sobrou de pelo menos uma bebida');return}
     const mais=S.est.find(i=>vals[i.id]>i.estoque);if(mais){toast(`${mais.nome}: sobrou mais do que tinha. Registre a entrada antes`);return}
     const falta=S.est.length-n;
