@@ -1538,7 +1538,7 @@ function wizard(){
       <div class="row"><div class="grow">Bar</div><span class="num">${brl(w.bar)}</span></div>
       ${ex.length?`<div class="row"><div class="grow">Outras entradas</div><span class="num">${brl(sum(ex))}</span></div>`:''}
       <div class="row"><div class="grow">Pagamentos da noite</div><span class="num">− ${brl(sum(cs))}</span></div></div>
-    <p class="note" style="text-align:center">Depois de fechar, a data não aceita novos lançamentos. Dá para reabrir se precisar.</p>`;
+    <p class="note" style="text-align:center">Depois de fechar, ainda dá para lançar pagamentos dessa noite pelo Caixa.</p>`;
   }
   const last=st===3;
   return `<div class="wiz">${head}${body}
@@ -1571,6 +1571,31 @@ function alvoSelect(s,onlyDates,blank){
     <optgroup label="Datas">${ab.map(d=>`<option value="${d.id}" ${s.alvo===d.id?'selected':''}>${dayShort(d.dia)}${d.tag?' · '+esc(d.tag):''}</option>`).join('')}</optgroup>
     ${onlyDates?'':`<optgroup label="Outros"><option value="geral" ${s.alvo==='geral'?'selected':''}>${s.tipo==='in'?'Geral':'Despesas gerais'}</option></optgroup>`}</select>`;
 }
+/* pagamento de várias noites de uma vez (ex.: na terça, o fim de semana todo): um lançamento por data */
+const pgMulti=s=>!!s&&s.mode==='mov'&&s.tipo==='out'&&adm();
+const pgDids=s=>s.dids||(s.alvo?[s.alvo]:[]);
+/* valor de cada data: o que foi digitado fica; o resto do total é dividido igual entre as outras */
+function pgPartes(s){const ds=pgDids(s),tot=Math.round(parseVal(s.valor)*100),man=s.partes||{},auto=ds.filter(d=>man[d]===undefined);
+  const resto=tot-ds.filter(d=>man[d]!==undefined).reduce((a,d)=>a+Math.round(parseVal(man[d])*100),0),cada=auto.length?Math.floor(Math.max(0,resto)/auto.length):0,r={};
+  ds.forEach(d=>{r[d]=man[d]!==undefined?Math.round(parseVal(man[d])*100):d===auto[auto.length-1]?Math.max(0,resto)-cada*(auto.length-1):cada});return r}
+const pgTxt=c=>c?(c%100?(c/100).toFixed(2).replace('.',','):String(c/100)):'';
+const pgSoma=s=>Object.values(pgPartes(s)).reduce((a,v)=>a+v,0);
+const pgOk=s=>{const p=Object.values(pgPartes(s));return p.every(v=>v>0)&&pgSoma(s)===Math.round(parseVal(s.valor)*100)};
+function pgAviso(s){const tot=Math.round(parseVal(s.valor)*100),dif=tot-pgSoma(s);
+  if(!tot)return 'Coloque o valor total lá em cima.';
+  if(dif>0)return `Faltam ${brl(dif/100)} para fechar o total.`;
+  if(dif<0)return `Passou ${brl(-dif/100)} do total.`;
+  if(!pgOk(s))return 'Tem data sem valor.';
+  return `Total ${brl(tot/100)} em ${pgDids(s).length} datas.`}
+function pgAtualiza(s,pulando){const p=pgPartes(s);pgDids(s).forEach(d=>{const i=$('#pt-'+d);if(i&&d!==pulando&&(s.partes||{})[d]===undefined)i.value=pgTxt(p[d])});const a=$('#pt-aviso');if(a)a.textContent=pgAviso(s);refreshSave()}
+function pgBloco(s){const ds=pgDids(s),ord=(a,b)=>a.dia<b.dia?-1:1,perto=d=>d.dia>=addDays(HOJE,-14)&&d.dia<=addDays(HOJE,21),todas=[...S.datas].sort(ord),ver=s.todasDatas?todas:todas.filter(d=>perto(d)||ds.includes(d.id));
+  const chip=(id,txt)=>`<button class="chip ${ds.includes(id)?'on':''}" data-act="pgdata" data-v="${id}" aria-pressed="${ds.includes(id)}">${txt}</button>`;
+  const p=ds.length>1?pgPartes(s):null,nome=id=>id==='geral'?'Despesas gerais':dayShort(getD(id).dia);
+  return `<div class="lbl">Para quais datas? (pode tocar em mais de uma)</div>
+  <div class="chips">${ver.map(d=>chip(d.id,dayShort(d.dia)+(d.tag?' · '+esc(d.tag):'')+(d.status==='fechada'?' · fechada':''))).join('')}${chip('geral','Despesas gerais')}${ver.length<todas.length?'<button class="chip" data-act="pgtodas">Ver todas as datas</button>':''}</div>
+  ${p?`<div class="lbl">Quanto é de cada uma? (dividi igual, pode mudar)</div>
+  ${ds.map(id=>`<label class="txt" style="display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:0">${nome(id)}</span><span class="sub">R$</span><input id="pt-${id}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc((s.partes||{})[id]!==undefined?s.partes[id]:pgTxt(p[id]))}" aria-label="Valor de ${nome(id)}" style="width:110px;background:none;border:0;outline:0;color:inherit;font:inherit;font-weight:700;text-align:right;padding:0"></label>`).join('')}
+  <p class="note" id="pt-aviso">${pgAviso(s)}</p>`:''}`}
 function sheetOk(){
   const s=S.sheet;
   if(['rev','plano','tdet','notifs','sdet','cat','ldet','perfil','pstat','lgdet','vipconf','vipinfo','vipfree','vipexp','ctdet','ctexp','vercomp','evdel','evtipo','fixolista','reacesso','gacessos','gaedit','bebconf','bebdet','acessos','acedit'].includes(s.mode))return true;
@@ -1589,6 +1614,7 @@ function sheetOk(){
   if(!(parseVal(s.valor)>0)||!s.cat)return false;
   if(s.tipo==='pedir')return !!s.alvo&&!!s.desc.trim()&&!!s.pix.trim();
   if(s.tipo==='in'&&s.cat==='Aporte')return !!s.socio;
+  if(pgMulti(s))return pgDids(s).length>0&&(pgDids(s).length<2||pgOk(s));
   return !!s.alvo;
 }
 /* comprovante do pedido: aparece na tela antes de aprovar */
@@ -1876,7 +1902,7 @@ function sheetHTML(){
     <div class="lbl">Ligada a qual data? (opcional)</div>${alvoSelect(s,true,'Sem data')}
     <label class="lbl" for="prazo">Prazo</label><input class="txt" type="date" id="prazo" value="${esc(s.prazo)}">
     <button class="cta" id="save" data-act="save" ${sheetOk()?'':'disabled'}>Delegar</button><button class="ghost" data-act="close">Cancelar</button>`;
-  const t=s.tipo,ped=t==='pedir',out=t!=='in',cats=out?catsDoDestino(s):catsIn().filter(c=>adm()||c!=='Aporte'),ap=t==='in'&&s.cat==='Aporte';
+  const t=s.tipo,ped=t==='pedir',out=t!=='in',cats=out?(pgDids(s).length>1&&pgMulti(s)?[...new Set(pgDids(s).flatMap(alvo=>catsDoDestino({...s,alvo})))]:catsDoDestino(s)):catsIn().filter(c=>adm()||c!=='Aporte'),ap=t==='in'&&s.cat==='Aporte';
   const opts=[['out','Saída'],['in','Entrada']];
   return `<div class="grab"></div>
   ${adm()?`<div class="seg" style="--n:${opts.length}">${opts.map(([k,l])=>`<button data-act="tipo" data-v="${k}" class="${t===k?'on':''}">${l}</button>`).join('')}</div>`:'<h3 class="sh">Pedir pagamento</h3>'}
@@ -1889,7 +1915,7 @@ function sheetHTML(){
   <div class="chips">${cats.map(c=>`<button class="chip ${s.cat===c?'on':''}" data-act="cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}<button class="chip" data-act="newcat" aria-label="Nova categoria" style="padding-inline:16px;color:#F0566E;font-weight:700">+</button></div>
   ${s.addCat?`<div style="display:flex;gap:8px"><input class="txt" id="newcat" placeholder="Nome da nova categoria" value="${esc(s.newCat||'')}" aria-label="Nome da nova categoria" style="flex:1;min-width:0"><button class="cut" data-act="addcat" style="min-height:48px">Adicionar</button></div>`:''}
   ${ap?`<div class="lbl">De qual sócio?</div><select class="sel" id="soc" aria-label="Sócio"><option value="">Escolher sócio</option>${S.socios.map(x=>`<option value="${x.id}" ${s.socio===x.id?'selected':''}>${x.nome} (${String(x.pct).replace('.',',')}%)</option>`).join('')}</select>`
-     :`<div class="lbl">${ped?'Para qual data?':'Vincular a qual data?'}</div>${alvoSelect(s)}`}
+     :pgMulti(s)?pgBloco(s):`<div class="lbl">${ped?'Para qual data?':'Vincular a qual data?'}</div>${alvoSelect(s)}`}
   ${t==='in'&&!ap&&adm()&&s.alvo&&s.alvo!=='geral'?`<div class="lbl">Destino do dinheiro</div><select class="sel" id="dest" aria-label="Destino do dinheiro"><option value="">Geral</option>${S.lounges.filter(g=>g.did===s.alvo).sort((x,y)=>x.num-y.num).map(g=>`<option value="${g.id}" ${s.lounge===g.id?'selected':''}>${lgName(g)} · ${esc(g.cliente)} (falta ${brl(Math.max(0,g.valor-lgPaid(g.id)))})</option>`).join('')}</select>`:''}
   ${ped?`<div class="lbl">Chave Pix de quem vai receber</div><input class="txt" id="pix" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória" value="${esc(s.pix)}" aria-label="Chave Pix">
     <label class="lbl" for="venc">Pagar até (opcional)</label><input class="txt" type="date" id="venc" value="${esc(s.venc)}">`:''}
@@ -2086,10 +2112,14 @@ function save(){
     else{const t=getT(p.tarefaId);t.status='feito';notify(p.socio,`Tarefa aprovada: "${t.titulo}"`,t.id);logEv(`Você aprovou "${t.titulo}" de ${nomeSoc(p.socio)}`);toast('Tarefa aprovada')}
     p.status='aprovado';closeSheet();render(true);return}
   const v=parseVal(s.valor),ap=s.tipo==='in'&&s.cat==='Aporte';
+  if(pgMulti(s)&&pgDids(s).length===1)s.alvo=pgDids(s)[0];
   if(!adm()){
     const base={id:S.nextPed++,socio:S.me,valor:v,cat:s.cat,alvo:ap?'aporte':s.alvo,desc:s.desc.trim(),obs:(s.obs||'').trim(),anexo:s.comp,anexoUrl:s.compUrl,status:'pendente'};
     S.pedidos.push(s.tipo==='pedir'?{...base,tipo:'pagar',venc:s.venc||null,pix:s.pix.trim()}:{...base,tipo:'lanc',mov:s.tipo,socioAporte:ap?s.socio:''});
     closeSheet();toast('Enviado. Só vale depois que o administrador aprovar.');S.tab='caixa';S.sub='pedidos';go('caixa');return}
+  if(pgMulti(s)&&pgDids(s).length>1){const p=pgPartes(s),ds=pgDids(s),dia=/^\d{4}-\d{2}-\d{2}$/.test(s.dia||'')?s.dia:HOJE;
+    ds.forEach(d=>S.lancs.push(L('out',p[d]/100,s.cat,d,s.desc.trim(),'',{dia,comp:s.comp,compUrl:s.compUrl,obs:(s.obs||'').trim()})));
+    toast(`Pago ${brl(v)} · ${s.desc.trim()||s.cat} · dividido em ${ds.length} datas${s.comp?'':' · sem comprovante'}`);closeSheet();render(true);return}
   S.lancs.push(L(s.tipo,v,s.cat,ap?'aporte':s.alvo,s.desc.trim(),ap?s.socio:'',{dia:/^\d{4}-\d{2}-\d{2}$/.test(s.dia||'')?s.dia:HOJE,comp:s.comp,compUrl:s.compUrl,obs:(s.obs||'').trim(),lounge:s.tipo==='in'&&s.lounge?s.lounge:null}));
   toast(`${s.tipo==='out'?'Pago':'Entrada de'} ${brl(v)} · ${s.desc.trim()||s.cat} · ${ap?nomeSoc(s.socio):alvoTxt(s.alvo)}${s.tipo==='out'&&!s.comp?' · sem comprovante':''}`);
   closeSheet();render(true);
@@ -2334,8 +2364,11 @@ document.addEventListener('click',e=>{
     t.disabled=true;sbSetSenha(s.pf1).then(()=>{closeSheet();toast('Senha criada');if(S.sess.user.user_metadata)S.sess.user.user_metadata.must_change=false;cadVerificar()}).catch(e=>{t.disabled=false;toast(e.status===422?'Escolha uma senha diferente da provisória':'Não consegui salvar. Tente de novo')})}
   else if(a==='acshare'&&s&&s.mode==='acok'){const txt=acMsg(s);if(window.__vitraNative&&__vitraNative.shareText)__vitraNative.shareText(txt).catch(()=>{});else if(navigator.share)navigator.share({text:txt}).catch(()=>{});else{try{navigator.clipboard.writeText(txt);toast('Mensagem copiada')}catch(e){toast('Não consegui compartilhar')}}}
   else if(a==='close')closeSheet();
+  else if(a==='pgdata'){const ds=pgDids(s);s.dids=ds.includes(v)?ds.filter(x=>x!==v):[...ds,v];s.partes={};
+    s.dids.sort((x,y)=>x==='geral'?1:y==='geral'?-1:getD(x).dia<getD(y).dia?-1:1);s.alvo=s.dids[0]||'';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='pgtodas'){s.todasDatas=true;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='tipo'&&!adm()){}
-  else if(a==='tipo'){s.tipo=v;s.cat=(v==='in'&&s.cat==='Aporte')?'Aporte':'';$('#sheet').innerHTML=sheetHTML()}
+  else if(a==='tipo'){s.tipo=v;s.dids=null;s.partes={};s.cat=(v==='in'&&s.cat==='Aporte')?'Aporte':'';$('#sheet').innerHTML=sheetHTML()}
   else if(a==='cat'){s.cat=v;if(v==='Aporte'&&!adm()&&!s.socio)s.socio=S.me;$('#sheet').innerHTML=sheetHTML()}
   else if(a==='save')save();
   else if(a==='tpldel'){S.padrao.splice(+v,1);agPadrao();render(true)}
@@ -2363,7 +2396,8 @@ document.addEventListener('input',e=>{
   if(id&&id.startsWith('bc-')&&S.cont){const bid=id.slice(3),b=S.bebidas.find(x=>x.id===bid);let n=parseInt(String(e.target.value).replace(/\D/g,''),10);if(isNaN(n))n=0;n=Math.min(b.qtd,Math.max(0,n));S.cont.vals[bid]=n;const o=$('#sai-'+bid);if(o)o.textContent='saiu '+(b.qtd-n);return}
   if(id==='ingq'&&adm()&&S.view==='lotadate'){const d=getD(S.ctx),n=parseInt(String(e.target.value).replace(/\D/g,''),10)||0;d.ingQtd=n;clearTimeout(S.iqT);S.iqT=setTimeout(()=>{agEvento(d,{ingressos_qtd:n});render(true)},700);return}
   if(!s)return;
-  if(id==='val'){s.valor=e.target.value;refreshSave();if(s.mode==='nlounge')lgHint()}
+  if(id&&id.startsWith('pt-')){const d=id.slice(3);s.partes={...(s.partes||{}),[d]:e.target.value};if(!e.target.value)delete s.partes[d];pgAtualiza(s,d)}
+  else if(id==='val'){s.valor=e.target.value;refreshSave();if(s.mode==='nlounge')lgHint();if(pgMulti(s)&&pgDids(s).length>1)pgAtualiza(s)}
   else if(id==='desc'){s.desc=e.target.value;refreshSave()}
   else if(id==='pix'){s.pix=e.target.value;refreshSave()}
   else if(id==='sd-pct'){s.pct=e.target.value;const x=S.socios.find(y=>y.id===s.sid),h=$('#sdhint'),b=$('#sdsave');if(h)h.textContent=sdPctMsg(x,s.pct);if(b)b.hidden=!(sdPctOk(x,s.pct)&&s.pct!==String(x.pct).replace('.',','))}
